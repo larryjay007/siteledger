@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"syscall"
 	"time"
@@ -41,6 +42,12 @@ func main() {
 		log.Fatalf("starting: %v", err)
 	}
 	db := store.New(pool)
+
+	// Without pdftotext, uploads still work but no text is read. Say so at startup, where it
+	// is easy to see, instead of leaving it to be discovered through failed uploads.
+	if _, err := exec.LookPath(cfg.PdftotextPath); err != nil {
+		log.Printf("WARNING: %q was not found, so uploaded PDFs cannot be read. Install Xpdf or Poppler, or set PDFTOTEXT_PATH.", cfg.PdftotextPath)
+	}
 
 	files, err := storage.NewLocal(cfg.StorageDir)
 	if err != nil {
