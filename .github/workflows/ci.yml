@@ -25,6 +25,24 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    # A throwaway PostgreSQL that exists only for this job, so the store's tests run against
+    # a real database. The credentials below are for that disposable container only.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: siteledger
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: siteledger_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U siteledger -d siteledger_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL_TEST: postgres://siteledger:ci-only-password@localhost:5432/siteledger_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
