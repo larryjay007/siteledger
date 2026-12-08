@@ -208,3 +208,39 @@ func (s *Store) ListPages(ctx context.Context, projectID, documentID string) ([]
 	}
 	return pages, nil
 }
+
+// SetDocumentStatus changes a document's status and the message shown with it. The database
+// refuses a status that is not in its list.
+func (s *Store) SetDocumentStatus(ctx context.Context, id, status, message string) (Document, error) {
+	row := s.pool.QueryRow(ctx,
+		"UPDATE documents SET status = $2, status_message = $3 WHERE id = $1::uuid RETURNING "+documentColumns,
+		id, status, message)
+	d, err := scanDocument(row)
+	if errors.Is(err, pgx.ErrNoRows) || isInvalidText(err) {
+		return Document{}, ErrNotFound
+	}
+	if err != nil {
+		return Document{}, fmt.Errorf("changing the document's status: %w", err)
+	}
+	return d, nil
+}
+
+// ListDocumentsByStatus returns documents in every project that have the given status, oldest
+// first. It is used at start-up to resume work that a restart interrupted.
+func (s *Store) ListDocumentsByStatus(ctx context.Context, status string) ([]Document, error) {
+	rows, err := s.pool.Query(ctx,
+		"SELECT "+documentColumns+" FROM documents WHERE status = $1 ORDER BY uploaded_at, id", status)
+	if err != nil {
+		return nil, fmt.Errorf("listing documents by status: %w", err)
+	}
+	defer rows.Close()
+	docs := []Document{}
+	for rows.Next() {
+		d, err := scanDocument(rows)
+		if err != nil {
+			return nil, fmt.Errorf("reading a document: %w", err)
+		}
+		docs = append(docs, d)
+	}
+	return docs, rows.Err()
+}

@@ -533,3 +533,32 @@ func TestDatabaseRefusesBadNumbersAndRecordsFailures(t *testing.T) {
 		t.Errorf("the technical reason must be kept in the run: %+v", ex.Run)
 	}
 }
+
+func TestSetDocumentStatusAndListByStatus(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	a, _ := s.AddDocument(ctx, newDoc(p.ID, "aaaa111111111111.pdf", strings.Repeat("a", 64)))
+	b, _ := s.AddDocument(ctx, newDoc(p.ID, "bbbb111111111111.pdf", strings.Repeat("b", 64)))
+
+	got, err := s.SetDocumentStatus(ctx, a.ID, "processing", "")
+	if err != nil || got.Status != "processing" {
+		t.Fatalf("SetDocumentStatus = %+v, %v", got, err)
+	}
+	list, err := s.ListDocumentsByStatus(ctx, "processing")
+	if err != nil || len(list) != 1 || list[0].ID != a.ID {
+		t.Errorf("ListDocumentsByStatus = %+v, %v; want only the first document", list, err)
+	}
+	none, err := s.ListDocumentsByStatus(ctx, "verified")
+	if err != nil || none == nil || len(none) != 0 {
+		t.Errorf("an empty result must be a non-nil empty slice: %#v, %v", none, err)
+	}
+
+	if _, err := s.SetDocumentStatus(ctx, b.ID, "nonsense", ""); err == nil {
+		t.Error("the database accepted a status that is not in its list")
+	}
+	if _, err := s.SetDocumentStatus(ctx, "not-a-uuid", "processing", ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a malformed id: %v, want ErrNotFound", err)
+	}
+}
