@@ -24,7 +24,10 @@ was written during the hackathon. All demo documents are synthetic and labelled 
 ## Run it locally
 
 You need Go 1.25 or newer, Node 22 or newer, Git and PostgreSQL 16 installed (only its
-programs are used, see below). On Windows:
+programs are used, see below), plus `pdftotext` to read the text out of uploaded PDFs: from
+Xpdf (it ships with Git for Windows) or Poppler (`apt install poppler-utils`). If the server
+cannot find it, it says so when it starts; set `PDFTOTEXT_PATH` in `backend/.env` to its full
+path. On Windows:
 
 **1. The database, once.** This creates a private PostgreSQL server inside the project
 (in `.local/`, which Git ignores) on port 5433. It does not touch any PostgreSQL you
