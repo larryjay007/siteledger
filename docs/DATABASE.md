@@ -1,0 +1,101 @@
+# Database design (PostgreSQL)
+
+Three ideas drive the design:
+
+1. **Keep what the model said, and keep what the person decided, separately.** A correction
+   never overwrites the original.
+2. **Every value remembers where it came from**: document, page and the text it was read from.
+3. **Counts on the dashboard are queries, not stored numbers.** Nothing is cached, so nothing
+   can drift or be invented.
+
+## Relationships
+
+```mermaid
+erDiagram
+  projects ||--o{ documents : has
+  projects ||--o{ transactions : has
+  documents ||--o{ document_pages : "text per page"
+  documents ||--o{ extractions : "model runs (immutable)"
+  documents ||--o{ document_fields : "header values"
+  documents ||--o{ line_items : "material rows"
+  documents }o--o| documents : "duplicate_of"
+  transactions ||--o{ transaction_documents : groups
+  documents ||--o{ transaction_documents : "belongs to"
+  transactions ||--o{ item_links : aligns
+  line_items ||--o{ item_links : "linked by"
+  transactions ||--o{ discrepancies : has
+  discrepancies ||--o{ discrepancy_evidence : "proved by"
+  discrepancies ||--o{ discrepancy_events : "history (append-only)"
+  projects ||--o{ activity : logs
+```
+
+## Tables
+
+**`projects`**: `id` (uuid), `name` (required), `description`, `created_at`, `updated_at`.
+
+**`documents`**: one row per upload. `project_id` (FK, cascade), `original_filename` (for
+display only), `stored_name` (random, unique: the only name used on disk), `sha256`,
+`size_bytes`, `mime_type`, `page_count`, `doc_type`, `doc_type_confidence`,
+`doc_type_source` (`ai` or `user`), `status`, `status_message`, `duplicate_of` (FK to another
+document, null normally), `uploaded_at`. The hash is **not** unique: a second upload of the same
+file is stored and flagged as a duplicate, so the person sees what happened.
+
+**`document_pages`**: `(document_id, page_number)` primary key, `text`. Gives every value a place to point to.
+
+**`extractions`**: one row per model run, never edited. `provider`, `model`,
+`prompt_version`, `status` (`ok`, `invalid`, `failed`), `raw_response` (jsonb), `error`.
+Lets us re-run, compare, and explain what the model actually returned.
+
+**`document_fields`**: header values (reference, supplier, date, PO reference, project,
+delivery date, remarks, totals). `(document_id, field_name)` unique. `value` (current),
+`original_value` (what the model returned, null if entered by hand), `source`
+(`ai`, `user_corrected`, `manual`), `verified`, `source_page`, `source_excerpt`.
+`field_name` is restricted by a CHECK to the known list.
+
+**`line_items`**: material rows. `(document_id, line_number)` unique. `description`,
+`specification`, `quantity`, `unit`, `unit_price`, `total`, `currency` (default `NGN`),
+plus the same provenance columns as above and `original` (jsonb of the model's row).
+Quantities and money are `NUMERIC(18,4)`. Missing is NULL, never 0.
+
+**`transactions`**: a group of documents about one purchase. `project_id`, `label`, `created_at`.
+
+**`transaction_documents`**: `(transaction_id, document_id)`. `strength`
+(`strong`, `possible`, `weak`, `conflicting`), `state` (`suggested`, `confirmed`,
+`rejected`), `reasons` (jsonb: the signals in plain words), `decided_at`. Many-to-many on
+purpose: one invoice can cover several orders.
+
+**`item_links`**: aligns line items across the documents of a transaction.
+`transaction_id`, `group_key` (the material), `line_item_id`, `state`. Reconciliation sums
+quantities per `group_key`.
+
+**`discrepancies`**: `transaction_id`, `kind`, `priority` (`low`, `medium`, `high`),
+`status` (default `needs_review`; `under_investigation`, `explained`, `resolved`,
+`unable_to_determine`), `summary`, `expected`, `actual`, `difference`, `unit`, `details`
+(jsonb), `fingerprint`, `detected_at`, `updated_at`. **`UNIQUE (transaction_id, fingerprint)`**
+makes re-running reconciliation safe. Kinds: `quantity_mismatch`, `price_mismatch`,
+`amount_mismatch`, `missing_document`, `possible_duplicate`, `conflicting_reference`.
+
+**`discrepancy_evidence`**: `discrepancy_id`, `document_id`, `line_item_id` (nullable),
+`field_name`, `page`, `excerpt`, `value`. This is what "show me the evidence" reads.
+
+**`discrepancy_events`**: append-only history: `event_type`, `from_status`, `to_status`,
+`note`, `created_at`. The current status lives on the discrepancy; the history lives here.
+
+**`activity`**: `project_id`, `kind`, `ref_id`, `message`, `created_at`. Feeds "recent activity".
+
+**`schema_migrations`**: `version`, `applied_at`.
+
+## Integrity rules
+
+- Foreign keys everywhere; project deletion cascades to its documents and everything under them.
+- `CHECK` constraints on every status and kind column, so an invalid value cannot be stored.
+- Confirmed state is not a boolean: `suggested`, `confirmed` and `rejected` are three states,
+  so a rejected match is remembered and not suggested again.
+- Money and quantity: `NUMERIC`, read into `math/big.Rat` in Go. No floating point.
+- Indexes on `documents(project_id)`, `documents(sha256)`, `transaction_documents(document_id)`,
+  `discrepancies(transaction_id, status)`, `activity(project_id, created_at DESC)`.
+
+## Not in the MVP
+
+Users and permissions, soft deletes, versioned re-extraction history beyond `extractions`,
+multi-currency conversion.
