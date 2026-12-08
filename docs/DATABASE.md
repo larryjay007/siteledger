@@ -57,12 +57,24 @@ delivery date, remarks, totals). `(document_id, field_name)` unique. `value` (cu
 plus the same provenance columns as above and `original` (jsonb of the model's row).
 Quantities and money are `NUMERIC(18,4)`. Missing is NULL, never 0.
 
-**`transactions`**: a group of documents about one purchase. `project_id`, `label`, `created_at`.
+**Decision (Stage 6): transactions are derived, not stored.** The first design stored
+`transactions` and `transaction_documents`. Building the matcher showed that was the wrong
+shape: a group is a pure function of the documents' printed references, so storing it only
+creates something that can go stale. When a person corrects a purchase-order number, the
+documents regroup by themselves; a stored group would have to be repaired. So `internal/match`
+works the groups out again on every request, and the database keeps only what a person
+decided:
 
-**`transaction_documents`**: `(transaction_id, document_id)`. `strength`
-(`strong`, `possible`, `weak`, `conflicting`), `state` (`suggested`, `confirmed`,
-`rejected`), `reasons` (jsonb: the signals in plain words), `decided_at`. Many-to-many on
-purpose: one invoice can cover several orders.
+**`match_decisions`** (migration 0005): `project_id`, `document_id`, `transaction_key` (the
+purchase as the matcher names it, for example `po:POLKP20145`), `decision` (`confirmed` or
+`rejected`), `decided_at`. `UNIQUE (document_id, transaction_key)`, and a partial unique
+index allows at most one `confirmed` row per document, so a document sits in one purchase.
+`rejected` is remembered so the pair is not suggested again. If the references change so a
+key no longer exists, its decisions stop applying and nothing is left behind.
+
+Consequence for later stages: a discrepancy identifies its purchase by this key, not by a
+foreign key to a stored group. (The sentence below about one invoice covering several orders
+is still a design goal; the matcher currently places a document in one purchase.)
 
 **`item_links`**: aligns line items across the documents of a transaction.
 `transaction_id`, `group_key` (the material), `line_item_id`, `state`. Reconciliation sums
