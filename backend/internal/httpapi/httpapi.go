@@ -2,10 +2,39 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"log"
 	"net/http"
+	"time"
+
+	"siteledger/internal/store"
 )
+
+// ProjectStore is what the handlers need from the database layer.
+//
+// Declaring it here, where it is used, keeps this package independent of PostgreSQL:
+// the real *store.Store satisfies it, and the tests use a small fake instead.
+type ProjectStore interface {
+	CreateProject(ctx context.Context, name, description string) (store.Project, error)
+	ListProjects(ctx context.Context) ([]store.Project, error)
+	GetProject(ctx context.Context, id string) (store.Project, error)
+}
+
+// Pinger reports whether the database is reachable.
+type Pinger interface {
+	Ping(ctx context.Context) error
+}
+
+// Deps are the things the handlers depend on. A nil field switches that feature off.
+type Deps struct {
+	Projects ProjectStore
+	Database Pinger
+}
+
+type handlers struct {
+	deps Deps
+}
 
 // NewRouter builds the table that maps a request ("GET /api/health") to the function
 // that answers it.
@@ -14,19 +43,59 @@ import (
 // parameters such as "/api/projects/{id}", so no third-party router is needed.
 // A request that matches a path but not its method gets "405 Method Not Allowed"
 // automatically.
-func NewRouter() http.Handler {
+func NewRouter(deps Deps) http.Handler {
+	h := &handlers{deps: deps}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", handleHealth)
+	mux.HandleFunc("GET /api/health", h.health)
+	if deps.Projects != nil {
+		mux.HandleFunc("POST /api/projects", h.createProject)
+		mux.HandleFunc("GET /api/projects", h.listProjects)
+		mux.HandleFunc("GET /api/projects/{id}", h.getProject)
+	}
 	return mux
 }
 
-// handleHealth answers "is the server up?". The frontend and, later, the hosting
-// platform use it to check that the service is alive.
-func handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{
+// health answers "is the server up, and can it reach its database?". The frontend and,
+// later, the hosting platform use it.
+func (h *handlers) health(w http.ResponseWriter, r *http.Request) {
+	body := map[string]string{
 		"status":  "ok",
 		"service": "siteledger-api",
-	})
+	}
+	status := http.StatusOK
+
+	if h.deps.Database != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := h.deps.Database.Ping(ctx); err != nil {
+			// The reason goes to the log. The caller only learns that it is unavailable:
+			// error text can contain host names and other details that should stay private.
+			log.Printf("health check: database ping failed: %v", err)
+			body["status"] = "degraded"
+			body["database"] = "unavailable"
+			status = http.StatusServiceUnavailable
+		} else {
+			body["database"] = "ok"
+		}
+	}
+	writeJSON(w, status, body)
+}
+
+// errorBody is the shape of every error the API returns.
+type errorBody struct {
+	Error string `json:"error"`
+}
+
+// writeError sends an error in plain language. The message is shown to people, so it
+// says what to do, not what went wrong inside the program.
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, errorBody{Error: message})
+}
+
+// serverError logs the real cause and tells the caller only that something failed.
+func serverError(w http.ResponseWriter, doing string, err error) {
+	log.Printf("%s: %v", doing, err)
+	writeError(w, http.StatusInternalServerError, "Something went wrong on our side. Please try again.")
 }
 
 // writeJSON sends body as JSON with the given status code.

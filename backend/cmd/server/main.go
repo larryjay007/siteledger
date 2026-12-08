@@ -13,24 +13,41 @@ import (
 
 	"siteledger/internal/config"
 	"siteledger/internal/httpapi"
+	"siteledger/internal/store"
 )
 
 func main() {
 	cfg := config.Load()
-
-	srv := &http.Server{
-		Addr:    ":" + cfg.Port,
-		Handler: httpapi.NewRouter(),
-		// Without a limit, a client that opens a connection and never finishes sending
-		// its headers holds that connection forever. Always set these.
-		ReadHeaderTimeout: 5 * time.Second,
-		IdleTimeout:       60 * time.Second,
+	if cfg.DatabaseURL == "" {
+		log.Fatal("DATABASE_URL is not set. Run scripts/setup-db.ps1 to create backend/.env, or set the variable.")
 	}
 
 	// ctx is cancelled when the process receives Ctrl+C or a termination signal, which
 	// is how a hosting platform asks a service to stop.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// Only the error is logged, never cfg.DatabaseURL: it contains the password.
+	pool, err := store.Connect(ctx, cfg.DatabaseURL)
+	if err != nil {
+		log.Fatalf("starting: %v", err)
+	}
+	defer pool.Close()
+
+	// Bring the schema up to date before serving, so a request never meets a missing table.
+	if err := store.Migrate(ctx, pool); err != nil {
+		log.Fatalf("starting: %v", err)
+	}
+	db := store.New(pool)
+
+	srv := &http.Server{
+		Addr:    ":" + cfg.Port,
+		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Database: db}),
+		// Without a limit, a client that opens a connection and never finishes sending
+		// its headers holds that connection forever. Always set these.
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 
 	// ListenAndServe blocks, so it runs in its own goroutine (a lightweight thread).
 	// A channel carries its error back to main.
