@@ -19,6 +19,7 @@ import { ErrorBox, Loading } from '../components/LoadState'
 import { SourceViewer } from '../components/SourceViewer'
 import type { Highlight } from '../components/SourceViewer'
 import { DOCUMENT_TYPES, documentStatusLabel } from '../lib/documentLabels'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useLoad } from '../lib/useLoad'
 import type { DocumentRecord, DocumentType, Extraction, FieldName, LineItemInput, PageText } from '../types/api'
 
@@ -56,6 +57,8 @@ export function ReviewPage() {
   const key = `${id}:${docId}`
   const [latest, setLatest] = useState<{ key: string; data: Loaded } | null>(null)
   const data: Loaded | null = latest !== null && latest.key === key ? latest.data : initial.load.kind === 'ready' ? initial.load.data : null
+
+  useDocumentTitle(data?.doc.originalFilename ?? 'Document')
 
   const refresh = useCallback(async () => {
     setLatest({ key, data: await fetchAll(id, docId) })

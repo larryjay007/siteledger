@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getProject, listDocuments } from '../api/client'
 import { ConfirmAll } from '../components/ConfirmAll'
@@ -9,6 +9,7 @@ import { EmptyState, ErrorBox, Loading } from '../components/LoadState'
 import { PurchasesSection } from '../components/PurchasesSection'
 import { ReconciliationSection } from '../components/ReconciliationSection'
 import { formatDate } from '../lib/format'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useLoad } from '../lib/useLoad'
 import type { DocumentRecord } from '../types/api'
 
@@ -17,6 +18,15 @@ export function ProjectPage() {
   const { id = '' } = useParams()
   const { load, reload } = useLoad(() => getProject(id), [id])
   const docs = useLoad(() => listDocuments(id), [id])
+  useDocumentTitle(load.kind === 'ready' ? load.data.name : 'Project')
+  // While the model is reading a document, check again every few seconds so the list follows.
+  const reading = docs.load.kind === 'ready' && docs.load.data.some((d) => d.status === 'processing')
+  const refreshDocs = docs.refresh
+  useEffect(() => {
+    if (!reading) return
+    const timer = setInterval(refreshDocs, 3000)
+    return () => clearInterval(timer)
+  }, [reading, refreshDocs])
   // Counts decisions about which purchase a document belongs to; the reconciliation reloads on each.
   const [groupingChanges, setGroupingChanges] = useState(0)
   // Counts a person's status decisions on findings; only the dashboard needs to reload for those.

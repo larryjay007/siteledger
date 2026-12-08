@@ -25,7 +25,7 @@ const PRIORITY_TEXT = { high: 'High priority', medium: 'Medium priority', low: '
  * Every finding shows the page and the text its numbers were read from.
  */
 export function ReconciliationSection({ projectId, version, onStatusChanged }: Props) {
-  const { load, reload } = useLoad(() => getReconciliation(projectId), [projectId, version])
+  const { load, reload } = useLoad(() => getReconciliation(projectId), [projectId, version], { keepPrevious: true })
 
   return (
     <section className="card" aria-labelledby="reconciliation-heading">
@@ -96,10 +96,10 @@ function PurchaseResult({ projectId, p, onStatusChanged }: { projectId: string; 
                     {r.material}
                     <span className="muted"> ({r.unit})</span>
                   </th>
-                  <Qty value={r.ordered} />
-                  <Qty value={r.dispatched} />
-                  <Qty value={r.received} />
-                  <Qty value={r.invoiced} />
+                  <Qty label="Ordered" value={r.ordered} />
+                  <Qty label="Dispatched" value={r.dispatched} />
+                  <Qty label="Received" value={r.received} />
+                  <Qty label="Invoiced" value={r.invoiced} />
                 </tr>
               ))}
             </tbody>
@@ -147,13 +147,13 @@ function PurchaseResult({ projectId, p, onStatusChanged }: { projectId: string; 
 }
 
 /** An absent total is shown as a dash, never as 0: "not on any document" is not "none". */
-function Qty({ value }: { value: string | null }) {
+function Qty({ label, value }: { label: string; value: string | null }) {
   return value === null ? (
-    <td className="recon__none" title="No confirmed document of this kind lists it">
+    <td className="recon__none" data-label={label} title="No confirmed document of this kind lists it">
       —
     </td>
   ) : (
-    <td>{value}</td>
+    <td data-label={label}>{value}</td>
   )
 }
 

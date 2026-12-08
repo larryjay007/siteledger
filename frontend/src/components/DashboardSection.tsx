@@ -16,7 +16,7 @@ interface Props {
  * kept as a separate figure that could drift from them.
  */
 export function DashboardSection({ projectId, version }: Props) {
-  const { load, reload } = useLoad(() => getDashboard(projectId), [projectId, version])
+  const { load, reload } = useLoad(() => getDashboard(projectId), [projectId, version], { keepPrevious: true })
 
   return (
     <section className="card" aria-labelledby="dashboard-heading">
@@ -33,6 +33,9 @@ function Counts({ d }: { d: Dashboard }) {
   const p = d.discrepancies.openByPriority
   return (
     <>
+      <p className="nextstep">
+        <strong>Next:</strong> {nextStep(d)}
+      </p>
       <div className="tiles">
         <Tile
           label="Documents confirmed"
@@ -70,6 +73,22 @@ function Counts({ d }: { d: Dashboard }) {
       )}
     </>
   )
+}
+
+/** What the person should do now, in one sentence, worked out from the counts. */
+function nextStep(d: Dashboard): string {
+  const reading = d.documents.total - d.documents.confirmed - d.documents.waiting - d.documents.failed
+  if (d.documents.failed > 0) {
+    return `${d.documents.failed} ${d.documents.failed === 1 ? 'document' : 'documents'} could not be read. Open ${d.documents.failed === 1 ? 'it' : 'each'} in the list below to see why and try again.`
+  }
+  if (reading > 0) return `${reading} ${reading === 1 ? 'document is' : 'documents are'} being read. This page updates by itself.`
+  if (d.documents.waiting > 0) {
+    return `${d.documents.waiting} ${d.documents.waiting === 1 ? 'document is' : 'documents are'} read and waiting for you. Check each against its page, then confirm.`
+  }
+  if (d.discrepancies.open > 0) {
+    return `${d.discrepancies.open} ${d.discrepancies.open === 1 ? 'finding needs' : 'findings need'} your attention. Open each to see where the numbers came from, then record what you decided.`
+  }
+  return 'Everything confirmed has been compared and nothing needs your attention.'
 }
 
 function Tile(props: { label: string; value: string; hint: string; emphasis?: boolean }) {

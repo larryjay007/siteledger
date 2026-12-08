@@ -3,17 +3,37 @@ import { listProjects } from '../api/client'
 import { EmptyState, ErrorBox, Loading } from '../components/LoadState'
 import { ProjectForm } from '../components/ProjectForm'
 import { formatDate } from '../lib/format'
+import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useLoad } from '../lib/useLoad'
 
 /** All projects, and the form to create a new one. */
 export function ProjectsPage() {
   const navigate = useNavigate()
+  useDocumentTitle('Projects')
   const { load, reload } = useLoad(listProjects, [])
 
   return (
     <>
       <h1>Projects</h1>
       <p className="lede">Each project keeps its purchase documents together.</p>
+
+      <section className="card how" aria-labelledby="how-heading">
+        <h2 id="how-heading">How SiteLedger works</h2>
+        <ol className="how__steps">
+          <li>
+            <strong>Upload</strong> the purchase order, delivery note, receiving report and invoice for a purchase.
+          </li>
+          <li>
+            <strong>Check</strong> what was read. Every value shows the page and the text it came from. Fix anything that is wrong.
+          </li>
+          <li>
+            <strong>Confirm</strong> each document. Only documents you confirm are compared.
+          </li>
+          <li>
+            <strong>Review</strong> what differs: ordered against delivered, received and invoiced. A difference means “needs review”, never blame.
+          </li>
+        </ol>
+      </section>
 
       <div className="two-column">
         <section aria-labelledby="projects-heading">
