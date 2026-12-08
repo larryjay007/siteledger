@@ -42,7 +42,9 @@ type Deps struct {
 	// Text reads the text of uploaded PDFs. When nil, uploads are stored but not read.
 	Text pdftext.Extractor
 	// Jobs queues a document to be read by the model. When nil, documents are not sent to it.
-	Jobs     Jobs
+	Jobs Jobs
+	// Matches keeps a person's decisions about suggested matches. When nil, matching is off.
+	Matches  MatchStore
 	Database Pinger
 }
 
@@ -81,6 +83,11 @@ func NewRouter(deps Deps) http.Handler {
 			mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/verify", h.verifyDocument)
 			if deps.Jobs != nil {
 				mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/extract", h.extractDocument)
+			}
+			if deps.Matches != nil {
+				mux.HandleFunc("GET /api/projects/{id}/matches", h.getMatches)
+				mux.HandleFunc("PUT /api/projects/{id}/matches/decisions", h.decideMatch)
+				mux.HandleFunc("DELETE /api/projects/{id}/matches/decisions", h.undoMatchDecision)
 			}
 		}
 	}
