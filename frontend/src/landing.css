@@ -993,3 +993,443 @@
   .play__field { grid-template-columns: 6.5rem auto; }
   .play__unit { display: none; }
 }
+
+/* ---- "Watch it work": the self-playing walk-through ---- */
+.tour {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.tour__tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.tour__tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 0.7rem;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--paper-dim);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  overflow: hidden;
+  transition: background 0.2s, border-color 0.2s, color 0.2s;
+}
+
+.tour__tab-num {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.tour__tab.is-done {
+  color: #fff;
+}
+
+.tour__tab.is-active {
+  color: #0b1626;
+  background: var(--amber);
+  border-color: var(--amber);
+  font-weight: 600;
+}
+
+.tour__tab:hover:not(.is-active),
+.tour__tab:focus-visible {
+  border-color: var(--amber);
+  color: #fff;
+}
+
+.tour__stage {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.4fr);
+  gap: 1.5rem;
+  align-items: start;
+  min-height: 21rem;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 28px 28px,
+    rgba(255, 255, 255, 0.03);
+}
+
+.tour__caption {
+  animation: tour-in 0.5s ease-out both;
+}
+
+.tour__count {
+  color: var(--amber);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.tour__caption h3 {
+  margin: 0.4rem 0 0.6rem;
+  font-size: 1.4rem;
+  line-height: 1.25;
+  color: #fff;
+}
+
+.tour__caption p {
+  margin: 0;
+  color: var(--paper-dim);
+  line-height: 1.6;
+}
+
+.tour__scene {
+  min-width: 0;
+  animation: tour-in 0.5s ease-out both;
+}
+
+.tour__docs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.tdoc {
+  position: relative;
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.85rem 0.9rem 0.8rem;
+  border-radius: 0.5rem;
+  background: #f3f0e6;
+  color: #1b2434;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  animation: tdoc-in 0.6s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.tdoc__stamp {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.6rem;
+  padding: 0 0.35rem;
+  border: 1px solid #b44;
+  border-radius: 3px;
+  color: #b44;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: rotate(4deg);
+}
+
+.tdoc__kind {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #5b6577;
+}
+
+.tdoc__no {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.tdoc__from {
+  font-size: 0.75rem;
+  color: #5b6577;
+}
+
+.tdoc__line {
+  margin-top: 0.4rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid #c9c4b3;
+  font-size: 0.85rem;
+}
+
+.tdoc__qty {
+  font-size: 0.85rem;
+}
+
+.tdoc__value {
+  display: inline-block;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.tdoc__value.is-read {
+  background: var(--amber);
+  animation: tdoc-read 1.2s ease-out both;
+}
+
+.tdoc__page {
+  position: absolute;
+  right: 0.6rem;
+  bottom: 0.55rem;
+  color: #5b6577;
+  font-size: 0.7rem;
+}
+
+.tour__sources {
+  margin: 0.9rem 0 0;
+  padding-left: 1.1rem;
+  color: var(--paper-dim);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.tour__sources q {
+  color: var(--paper);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+
+.tour__engine {
+  padding: 1rem 1.1rem;
+  border: 1px dashed rgba(255, 255, 255, 0.28);
+  border-radius: 0.7rem;
+  color: var(--paper-dim);
+}
+
+.tour__engine p {
+  margin: 0 0 0.6rem;
+}
+
+.tour__detail {
+  margin: 0.8rem 0 0;
+  color: var(--paper-dim);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.tour__material {
+  margin: 0 0 0.8rem;
+  color: #fff;
+  font-weight: 600;
+}
+
+.tour__material span {
+  color: var(--paper-dim);
+  font-weight: 400;
+}
+
+.tour__bars {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  height: 12rem;
+}
+
+.tour__bar {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0.35rem;
+  justify-items: center;
+  min-height: 0;
+}
+
+.tour__bar-value {
+  color: #fff;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-weight: 700;
+}
+
+.tour__bar-track {
+  display: flex;
+  align-items: flex-end;
+  width: 100%;
+  min-height: 0;
+}
+
+.tour__bar-fill {
+  width: 100%;
+  min-height: 3px;
+  border-radius: 6px 6px 0 0;
+  background: #6f8fbd;
+  transform-origin: bottom;
+  animation: tour-rise 0.9s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+.tour__bar:nth-child(3) .tour__bar-fill {
+  background: var(--amber);
+}
+
+.tour__bar-label {
+  color: var(--paper-dim);
+  font-size: 0.8rem;
+}
+
+.tour__finding {
+  padding: 1rem 1.15rem;
+  border: 1px solid rgba(255, 123, 114, 0.45);
+  border-left-width: 5px;
+  border-radius: 0.7rem;
+  background: rgba(255, 123, 114, 0.08);
+}
+
+.tour__finding--medium {
+  border-color: rgba(242, 184, 75, 0.5);
+  background: rgba(242, 184, 75, 0.08);
+}
+
+.tour__finding-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0 0 0.7rem;
+}
+
+.tour__tag {
+  padding: 0.15rem 0.6rem;
+  border-radius: 999px;
+  background: var(--amber);
+  color: #0b1626;
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.tour__tag--soft {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--paper);
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
+.tour__finding-summary {
+  margin: 0 0 0.7rem;
+  color: #fff;
+  line-height: 1.55;
+}
+
+.tour__finding-gap {
+  margin: 0;
+  color: var(--paper-dim);
+}
+
+.tour__finding-gap span {
+  color: var(--amber);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 2.2rem;
+  font-weight: 700;
+}
+
+.tour__statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0 0 1.1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.tour__statuses li {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  color: #fff;
+  animation: tour-in 0.5s ease-out both;
+}
+
+.tour__statuses li:last-child {
+  background: rgba(79, 191, 128, 0.2);
+  border-color: #4fbf80;
+}
+
+.tour__note-card {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  border-left: 4px solid var(--amber);
+  border-radius: 0.4rem;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--paper);
+  line-height: 1.55;
+}
+
+.tour__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.tour__note {
+  margin-left: auto;
+  color: var(--paper-dim);
+  font-size: 0.8rem;
+}
+
+@keyframes tour-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes tdoc-in {
+  from { opacity: 0; transform: translateY(18px) rotate(-1.5deg); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes tdoc-read {
+  0% { box-shadow: 0 0 0 0 rgba(242, 184, 75, 0.8); }
+  100% { box-shadow: 0 0 0 12px rgba(242, 184, 75, 0); }
+}
+
+@keyframes tour-rise {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+@media (max-width: 52rem) {
+  .tour__tabs {
+    grid-template-columns: repeat(5, auto);
+    overflow-x: auto;
+    justify-content: start;
+    scrollbar-width: none;
+  }
+  .tour__tab-name {
+    display: none;
+  }
+  .tour__tab.is-active .tour__tab-name {
+    display: inline;
+  }
+  .tour__stage {
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+    padding: 1.1rem;
+  }
+  .tour__note {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 30rem) {
+  .tour__docs {
+    gap: 0.5rem;
+  }
+  .tdoc {
+    padding: 0.7rem 0.6rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour__caption,
+  .tour__scene,
+  .tdoc,
+  .tdoc__value.is-read,
+  .tour__bar-fill,
+  .tour__statuses li {
+    animation: none;
+  }
+}
