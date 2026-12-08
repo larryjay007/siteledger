@@ -24,6 +24,10 @@ type Document struct {
 	StatusMessage    string    `json:"statusMessage"`
 	DuplicateOf      *string   `json:"duplicateOf"`
 	UploadedAt       time.Time `json:"uploadedAt"`
+	// Reference is the document's own number (an order number, an invoice number), as read from the
+	// document and as a person last confirmed it. It tells apart files that share a name such as
+	// "scan001.pdf". Null until a number has been read or typed.
+	Reference *string `json:"reference"`
 
 	// StoredName is where the bytes are kept. It is internal and never sent to the browser.
 	StoredName string `json:"-"`
@@ -40,12 +44,13 @@ type NewDocument struct {
 }
 
 const documentColumns = `id::text, project_id::text, original_filename, stored_name, sha256, size_bytes,
-	mime_type, page_count, doc_type, status, status_message, duplicate_of::text, uploaded_at`
+	mime_type, page_count, doc_type, status, status_message, duplicate_of::text, uploaded_at,
+	(SELECT f.value FROM document_fields f WHERE f.document_id = documents.id AND f.field_name = 'reference')`
 
 func scanDocument(row pgx.Row) (Document, error) {
 	var d Document
 	err := row.Scan(&d.ID, &d.ProjectID, &d.OriginalFilename, &d.StoredName, &d.SHA256, &d.SizeBytes,
-		&d.MimeType, &d.PageCount, &d.DocType, &d.Status, &d.StatusMessage, &d.DuplicateOf, &d.UploadedAt)
+		&d.MimeType, &d.PageCount, &d.DocType, &d.Status, &d.StatusMessage, &d.DuplicateOf, &d.UploadedAt, &d.Reference)
 	return d, err
 }
 

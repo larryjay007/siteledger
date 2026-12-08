@@ -990,3 +990,35 @@ func TestDiscrepanciesKeepAPersonsStatusWhenTheDataIsReread(t *testing.T) {
 		t.Errorf("a refused change altered the status to %s", d.Status)
 	}
 }
+
+func TestDocumentsCarryTheirOwnNumberOnceOneIsKnown(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "Numbers", "")
+	d, err := s.AddDocument(ctx, newDoc(p.ID, "cccccccccccccccc.pdf", strings.Repeat("c", 64)))
+	if err != nil {
+		t.Fatalf("AddDocument: %v", err)
+	}
+	if d.Reference != nil {
+		t.Fatalf("a new document has no number yet, got %q", *d.Reference)
+	}
+	if err := s.SetField(ctx, p.ID, d.ID, "reference", "PO/LKP2/0142", ""); err != nil {
+		t.Fatalf("SetField: %v", err)
+	}
+	list, err := s.ListDocuments(ctx, p.ID)
+	if err != nil || len(list) != 1 || list[0].Reference == nil || *list[0].Reference != "PO/LKP2/0142" {
+		t.Fatalf("list = %+v, %v; want the number to come with the document", list, err)
+	}
+	got, _ := s.GetDocument(ctx, p.ID, d.ID)
+	if got.Reference == nil || *got.Reference != "PO/LKP2/0142" {
+		t.Fatalf("GetDocument lost the number: %+v", got)
+	}
+	if err := s.SetField(ctx, p.ID, d.ID, "reference", "PO/LKP2/0999", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = s.GetDocument(ctx, p.ID, d.ID)
+	if got.Reference == nil || *got.Reference != "PO/LKP2/0999" {
+		t.Fatalf("a corrected number must show the correction: %+v", got.Reference)
+	}
+}
