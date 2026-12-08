@@ -21,7 +21,7 @@ import type { Highlight } from '../components/SourceViewer'
 import { DOCUMENT_TYPES, documentStatusLabel } from '../lib/documentLabels'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useLoad } from '../lib/useLoad'
-import type { DocumentRecord, DocumentType, Extraction, FieldName, LineItemInput, PageText } from '../types/api'
+import type { DocumentRecord, DocumentStatus, DocumentType, Extraction, FieldName, LineItemInput, PageText } from '../types/api'
 
 async function fetchAll(projectId: string, documentId: string): Promise<Loaded> {
   const [doc, extraction, pages] = await Promise.all([
@@ -212,6 +212,7 @@ function StatusBar({ doc, extraction, busy, onRetry }: StatusBarProps) {
   return (
     <div className={`status-bar status-bar--${doc.status}`} role="status">
       <strong>{documentStatusLabel(doc.status)}</strong>
+      {doc.status !== 'failed' && <StatusTrail status={doc.status} />}
       {doc.status === 'processing' && <span> The document is being read. This page updates by itself.</span>}
       {doc.status === 'failed' && doc.statusMessage !== '' && <span> {doc.statusMessage}</span>}
       {waitingForSetup && <span> Automatic reading is not switched on, so enter the values from the document by hand.</span>}
@@ -221,5 +222,34 @@ function StatusBar({ doc, extraction, busy, onRetry }: StatusBarProps) {
         </button>
       )}
     </div>
+  )
+}
+
+const TRAIL_STEPS = ['Uploaded', 'Read', 'Confirmed by you'] as const
+
+/**
+ * Where the document is on its way: uploaded, read, confirmed by a person. The step that is
+ * waiting on something pulses; finished steps show a tick. It only restates the status shown
+ * beside it, it adds no information of its own.
+ */
+function StatusTrail({ status }: { status: DocumentStatus }) {
+  // How many steps are finished, and which step (if any) is the one in progress or waiting.
+  const done = status === 'verified' ? 3 : status === 'ready_for_review' ? 2 : 1
+  const active = status === 'verified' ? -1 : status === 'processing' ? 1 : status === 'ready_for_review' ? 2 : 1
+  return (
+    <ol className="trail" aria-label="Progress">
+      {TRAIL_STEPS.map((label, i) => (
+        <li key={label} className={`trail__step${i < done ? ' trail__step--done' : ''}${i === active ? ' trail__step--active' : ''}`}>
+          <span className="trail__dot" aria-hidden="true">
+            {i < done ? (
+              <svg viewBox="0 0 12 12" width="10" height="10">
+                <path d="M2 6.5 5 9.5 10 3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            ) : null}
+          </span>
+          {label}
+        </li>
+      ))}
+    </ol>
   )
 }
