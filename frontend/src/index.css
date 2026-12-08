@@ -1249,3 +1249,120 @@ button:not(:disabled):active {
     transition: none !important;
   }
 }
+
+/* Reconciliation polish: a small bar picture beside each material's totals, a plain "one says,
+   another says, difference" strip on each finding, and the quoted value highlighted once. */
+.rowbars {
+  display: grid;
+  gap: 4px;
+  margin-top: var(--space-1);
+  max-width: 12rem;
+  font-weight: 400;
+}
+
+.rowbars__slot {
+  display: block;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.rowbars__bar {
+  display: block;
+  height: 100%;
+  width: var(--w, 0%);
+  border-radius: 3px;
+  background: var(--muted);
+  transform-origin: left center;
+  animation: rowbar-grow 700ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.rowbars__slot:nth-child(2) .rowbars__bar { opacity: 0.85; }
+.rowbars__slot:nth-child(3) .rowbars__bar { opacity: 0.7; }
+.rowbars__slot:nth-child(4) .rowbars__bar { opacity: 0.55; }
+
+.rowbars__bar--none {
+  width: 100%;
+  background: repeating-linear-gradient(90deg, var(--line) 0 4px, transparent 4px 8px);
+  animation: none;
+}
+
+.recon__row--flagged .rowbars__bar:not(.rowbars__bar--none) {
+  background: var(--highlight);
+  opacity: 1;
+}
+
+.recon__row--flagged > th:first-child {
+  box-shadow: inset 3px 0 0 var(--highlight);
+}
+
+@keyframes rowbar-grow {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+
+.finding__figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-2) 0 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.finding__figure {
+  display: grid;
+  gap: 2px;
+}
+
+.finding__figure-label {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.finding__figure-value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.finding__figure--gap .finding__figure-value {
+  color: var(--bad);
+}
+
+.finding--medium .finding__figure--gap .finding__figure-value,
+.finding--low .finding__figure--gap .finding__figure-value {
+  color: var(--ink);
+}
+
+.finding__figure-unit {
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.finding__mark {
+  background: var(--warn-bg);
+  color: inherit;
+  font-weight: 700;
+  padding: 0 3px;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--highlight);
+  animation: mark-pulse 1.4s ease-out 1;
+}
+
+@keyframes mark-pulse {
+  0% { box-shadow: 0 0 0 1px var(--highlight), 0 0 0 0 rgba(224, 160, 40, 0.55); }
+  100% { box-shadow: 0 0 0 1px var(--highlight), 0 0 0 10px rgba(224, 160, 40, 0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rowbars__bar,
+  .finding__mark {
+    animation: none;
+  }
+}
+
+.recon__key {
+  font-size: 0.85rem;
+}

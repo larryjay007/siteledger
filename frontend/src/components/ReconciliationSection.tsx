@@ -5,7 +5,7 @@ import { STATUS_LABELS } from '../lib/discrepancyLabels'
 import { documentTypeLabel } from '../lib/documentLabels'
 import { formatDay } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
-import type { DiscrepancyStatus, DocumentType, Evidence, Finding, PurchaseReconciliation } from '../types/api'
+import type { DiscrepancyStatus, DocumentType, Evidence, Finding, PurchaseReconciliation, ReconciliationRow } from '../types/api'
 import { FindingDecision } from './FindingDecision'
 import { ErrorBox, Loading } from './LoadState'
 
@@ -33,6 +33,10 @@ export function ReconciliationSection({ projectId, version, onStatusChanged }: P
       <p className="muted">
         Totals are added up exactly by the program, not by the model. Only documents you have confirmed are counted. A
         difference means "needs review": it is not a finding of fault.
+      </p>
+      <p className="muted recon__key">
+        The bars under each material show its four totals, top to bottom: ordered, dispatched, received, invoiced. A dashed bar
+        means no confirmed document lists it.
       </p>
 
       {load.kind === 'loading' && <Loading>Reconciling…</Loading>}
@@ -91,10 +95,14 @@ function PurchaseResult({ projectId, p, onStatusChanged }: { projectId: string; 
             </thead>
             <tbody>
               {p.rows.map((r) => (
-                <tr key={`${r.material}|${r.unit}`}>
+                <tr
+                  key={`${r.material}|${r.unit}`}
+                  className={p.findings.some((f) => f.material === r.material && f.unit === r.unit) ? 'recon__row--flagged' : undefined}
+                >
                   <th scope="row">
                     {r.material}
                     <span className="muted"> ({r.unit})</span>
+                    <RowBars row={r} />
                   </th>
                   <Qty label="Ordered" value={r.ordered} />
                   <Qty label="Dispatched" value={r.dispatched} />
@@ -146,6 +154,43 @@ function PurchaseResult({ projectId, p, onStatusChanged }: { projectId: string; 
   )
 }
 
+const BAR_STAGES: { key: 'ordered' | 'dispatched' | 'received' | 'invoiced'; label: string }[] = [
+  { key: 'ordered', label: 'Ordered' },
+  { key: 'dispatched', label: 'Dispatched' },
+  { key: 'received', label: 'Received' },
+  { key: 'invoiced', label: 'Invoiced' },
+]
+
+/**
+ * Four small bars drawn from the totals in the row, so a short delivery or an extra invoiced
+ * quantity is visible at a glance. This is only a picture of the numbers beside it, which stay the
+ * source of truth: a total that is on no document gets an empty dashed slot, never a bar of zero.
+ */
+function RowBars({ row }: { row: ReconciliationRow }) {
+  const values = BAR_STAGES.map((s) => {
+    const raw = row[s.key]
+    const n = raw === null ? NaN : Number(raw)
+    return Number.isFinite(n) && n >= 0 ? n : null
+  })
+  const max = Math.max(0, ...values.map((v) => v ?? 0))
+  return (
+    <span className="rowbars" aria-hidden="true">
+      {BAR_STAGES.map((s, i) => {
+        const v = values[i]
+        return (
+          <span key={s.key} className="rowbars__slot" title={`${s.label}: ${row[s.key] ?? 'not on any confirmed document'}`}>
+            {v === null ? (
+              <span className="rowbars__bar rowbars__bar--none" />
+            ) : (
+              <span className="rowbars__bar" style={{ ['--w' as string]: `${max === 0 ? 0 : Math.max(4, Math.round((v / max) * 100))}%`, animationDelay: `${i * 90}ms` }} />
+            )}
+          </span>
+        )
+      })}
+    </span>
+  )
+}
+
 /** An absent total is shown as a dash, never as 0: "not on any document" is not "none". */
 function Qty({ label, value }: { label: string; value: string | null }) {
   return value === null ? (
@@ -168,6 +213,25 @@ function FindingCard({ projectId, f, onStatusChanged }: { projectId: string; f: 
         <span className="match-tag">{PRIORITY_TEXT[f.priority]}</span>
         {status !== null && <span className={`match-tag match-tag--status-${status}`}>{STATUS_LABELS[status]}</span>} {f.summary}
       </p>
+      {f.difference !== null && f.expected !== null && f.actual !== null && (
+        <p className="finding__figures">
+          <span className="finding__figure">
+            <span className="finding__figure-label">One document says</span>
+            <span className="finding__figure-value">{f.expected}</span>
+          </span>
+          <span className="finding__figure">
+            <span className="finding__figure-label">Another says</span>
+            <span className="finding__figure-value">{f.actual}</span>
+          </span>
+          <span className="finding__figure finding__figure--gap">
+            <span className="finding__figure-label">Difference</span>
+            <span className="finding__figure-value">
+              {f.difference}
+              {f.unit !== '' && <span className="finding__figure-unit"> {f.unit}</span>}
+            </span>
+          </span>
+        </p>
+      )}
       {f.evidence.length > 0 && (
         <details>
           <summary>Where this comes from ({f.evidence.length})</summary>
@@ -198,7 +262,32 @@ function EvidenceRow({ projectId, e }: { projectId: string; e: Evidence }) {
     <li>
       <Link to={`/projects/${projectId}/documents/${e.documentId}`}>{e.filename}</Link>, page {e.page}: {e.field}{' '}
       <strong>{e.value}</strong>
-      {e.excerpt !== '' && <blockquote className="finding__excerpt">{e.excerpt}</blockquote>}
+      {e.excerpt !== '' && (
+        <blockquote className="finding__excerpt">
+          <MarkedExcerpt excerpt={e.excerpt} value={e.value} />
+        </blockquote>
+      )}
     </li>
+  )
+}
+
+/**
+ * Shows the quoted line with the value highlighted, but only when that value appears exactly once
+ * as a whole number in the line. If it could be read two ways, nothing is highlighted, so the
+ * highlight never points at the wrong figure.
+ */
+function MarkedExcerpt({ excerpt, value }: { excerpt: string; value: string }) {
+  if (value === '') return <>{excerpt}</>
+  const escaped = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(`(?<![\\d.,])${escaped}(?![\\d]|[.,]\\d)`, 'g')
+  const hits = [...excerpt.matchAll(pattern)]
+  if (hits.length !== 1) return <>{excerpt}</>
+  const at = hits[0].index
+  return (
+    <>
+      {excerpt.slice(0, at)}
+      <mark className="finding__mark">{value}</mark>
+      {excerpt.slice(at + value.length)}
+    </>
   )
 }
