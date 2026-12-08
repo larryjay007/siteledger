@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"siteledger/internal/storage"
 	"siteledger/internal/store"
 )
 
@@ -28,8 +29,10 @@ type Pinger interface {
 
 // Deps are the things the handlers depend on. A nil field switches that feature off.
 type Deps struct {
-	Projects ProjectStore
-	Database Pinger
+	Projects  ProjectStore
+	Documents DocumentStore
+	Files     storage.Storage
+	Database  Pinger
 }
 
 type handlers struct {
@@ -51,6 +54,13 @@ func NewRouter(deps Deps) http.Handler {
 		mux.HandleFunc("POST /api/projects", h.createProject)
 		mux.HandleFunc("GET /api/projects", h.listProjects)
 		mux.HandleFunc("GET /api/projects/{id}", h.getProject)
+		// Documents belong to a project, so they need both stores and the file storage.
+		if deps.Documents != nil && deps.Files != nil {
+			mux.HandleFunc("POST /api/projects/{id}/documents", h.uploadDocument)
+			mux.HandleFunc("GET /api/projects/{id}/documents", h.listDocuments)
+			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}", h.getDocument)
+			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/file", h.downloadDocument)
+		}
 	}
 	return mux
 }

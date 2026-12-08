@@ -1,0 +1,263 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"log"
+	"mime"
+	"mime/multipart"
+	"net/http"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"siteledger/internal/storage"
+	"siteledger/internal/store"
+)
+
+const (
+	// The largest PDF accepted. Scanned pages are the big ones; 20 MB holds many of them.
+	maxUploadBytes = 20 << 20
+	// The request carries the file plus a little multipart framing around it.
+	maxUploadRequestBytes = maxUploadBytes + 1<<20
+	maxFilenameLength     = 255
+	// A real PDF starts with this. The file's name and the type the browser claims are
+	// only claims, so the content is checked instead.
+	pdfSignature = "%PDF-"
+)
+
+// DocumentStore is what the document handlers need from the database layer.
+type DocumentStore interface {
+	AddDocument(ctx context.Context, n store.NewDocument) (store.Document, error)
+	ListDocuments(ctx context.Context, projectID string) ([]store.Document, error)
+	GetDocument(ctx context.Context, projectID, id string) (store.Document, error)
+}
+
+// uploadDocument accepts one PDF per request, as a multipart form with a field "file".
+//
+// The file is streamed to storage while its SHA-256 and size are worked out on the way, so
+// it is never held in memory whole. Order matters for safety:
+//  1. check the project exists, before reading the body;
+//  2. check the first bytes are really a PDF, before storing anything;
+//  3. store the file, then record it; if recording fails, delete the stored file again.
+func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("id")
+	if _, err := h.deps.Projects.GetProject(r.Context(), projectID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "That project does not exist.")
+			return
+		}
+		serverError(w, "checking the project before an upload", err)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBytes)
+	reader, err := r.MultipartReader()
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Send the PDF as a file upload.")
+		return
+	}
+
+	part, ok := findFilePart(reader)
+	if part == nil {
+		if ok {
+			writeError(w, http.StatusBadRequest, "No file was received. Choose a PDF to upload.")
+		} else {
+			writeUploadReadError(w, nil)
+		}
+		return
+	}
+	defer part.Close()
+
+	filename := cleanFilename(part.FileName())
+
+	head := make([]byte, len(pdfSignature))
+	if n, err := io.ReadFull(part, head); err != nil || string(head[:n]) != pdfSignature {
+		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+			writeUploadReadError(w, err)
+			return
+		}
+		writeError(w, http.StatusUnsupportedMediaType, "That file is not a PDF. Only PDF files can be uploaded.")
+		return
+	}
+
+	hash := sha256.New()
+	var size int64
+	body := io.MultiReader(bytes.NewReader(head), io.LimitReader(part, maxUploadBytes-int64(len(head))+1))
+	counted := io.TeeReader(body, writerFunc(func(p []byte) (int, error) {
+		size += int64(len(p))
+		return hash.Write(p)
+	}))
+
+	name, err := storage.NewName("pdf")
+	if err != nil {
+		serverError(w, "naming an upload", err)
+		return
+	}
+	if err := h.deps.Files.Put(r.Context(), name, counted); err != nil {
+		h.removeStored(name)
+		writeUploadReadError(w, err)
+		return
+	}
+	if size > maxUploadBytes {
+		h.removeStored(name)
+		writeError(w, http.StatusRequestEntityTooLarge, "That file is larger than 20 MB. Split it or compress it and try again.")
+		return
+	}
+
+	doc, err := h.deps.Documents.AddDocument(r.Context(), store.NewDocument{
+		ProjectID:        projectID,
+		OriginalFilename: filename,
+		StoredName:       name,
+		SHA256:           hex.EncodeToString(hash.Sum(nil)),
+		SizeBytes:        size,
+		MimeType:         "application/pdf",
+	})
+	if err != nil {
+		h.removeStored(name)
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "That project does not exist.")
+			return
+		}
+		serverError(w, "recording an upload", err)
+		return
+	}
+	w.Header().Set("Location", "/api/projects/"+projectID+"/documents/"+doc.ID)
+	writeJSON(w, http.StatusCreated, doc)
+}
+
+// findFilePart returns the first part that is a file in the field "file". The second result
+// is false if reading the form itself failed.
+func findFilePart(reader *multipart.Reader) (*multipart.Part, bool) {
+	for i := 0; i < 8; i++ {
+		part, err := reader.NextPart()
+		if errors.Is(err, io.EOF) {
+			return nil, true
+		}
+		if err != nil {
+			return nil, false
+		}
+		if part.FormName() == "file" && part.FileName() != "" {
+			return part, true
+		}
+		part.Close()
+	}
+	return nil, true
+}
+
+// writeUploadReadError explains a failure to read the upload in terms of what the person
+// can do about it.
+func writeUploadReadError(w http.ResponseWriter, err error) {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		writeError(w, http.StatusRequestEntityTooLarge, "That file is larger than 20 MB. Split it or compress it and try again.")
+		return
+	}
+	log.Printf("reading an upload: %v", err)
+	writeError(w, http.StatusBadRequest, "The upload did not arrive in full. Please try again.")
+}
+
+func (h *handlers) removeStored(name string) {
+	// A fresh context: the request's own may already be cancelled, and the file must still go.
+	if err := h.deps.Files.Delete(context.Background(), name); err != nil {
+		log.Printf("removing an unrecorded upload %s: %v", name, err)
+	}
+}
+
+func (h *handlers) listDocuments(w http.ResponseWriter, r *http.Request) {
+	projectID := r.PathValue("id")
+	if _, err := h.deps.Projects.GetProject(r.Context(), projectID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "That project does not exist.")
+			return
+		}
+		serverError(w, "checking the project", err)
+		return
+	}
+	docs, err := h.deps.Documents.ListDocuments(r.Context(), projectID)
+	if err != nil {
+		serverError(w, "listing documents", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]store.Document{"documents": docs})
+}
+
+func (h *handlers) getDocument(w http.ResponseWriter, r *http.Request) {
+	doc, err := h.deps.Documents.GetDocument(r.Context(), r.PathValue("id"), r.PathValue("docId"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That document does not exist.")
+		return
+	}
+	if err != nil {
+		serverError(w, "getting a document", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, doc)
+}
+
+// downloadDocument sends back the original file, for viewing next to its extracted values.
+func (h *handlers) downloadDocument(w http.ResponseWriter, r *http.Request) {
+	doc, err := h.deps.Documents.GetDocument(r.Context(), r.PathValue("id"), r.PathValue("docId"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That document does not exist.")
+		return
+	}
+	if err != nil {
+		serverError(w, "getting a document to download", err)
+		return
+	}
+	file, err := h.deps.Files.Open(r.Context(), doc.StoredName)
+	if errors.Is(err, storage.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "The file for that document is missing from storage.")
+		return
+	}
+	if err != nil {
+		serverError(w, "opening a stored file", err)
+		return
+	}
+	defer file.Close()
+
+	h2 := w.Header()
+	h2.Set("Content-Type", "application/pdf")
+	// "inline" lets the browser show it; FormatMediaType quotes and encodes the name, so a
+	// filename with quotes, newlines or non-ASCII letters cannot break the header.
+	h2.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": doc.OriginalFilename}))
+	// Never let the browser guess a different type, and never let the PDF run active content
+	// in the page's own origin.
+	h2.Set("X-Content-Type-Options", "nosniff")
+	h2.Set("Content-Security-Policy", "sandbox")
+	h2.Set("Cache-Control", "private, max-age=3600")
+	http.ServeContent(w, r, "", doc.UploadedAt, file)
+}
+
+// cleanFilename turns what the uploader called the file into something safe to display. It
+// is never used as a path. It drops any folder part (browsers differ on this), control
+// characters and surrounding spaces, and shortens very long names.
+func cleanFilename(raw string) string {
+	if i := strings.LastIndexAny(raw, `/\`); i >= 0 {
+		raw = raw[i+1:]
+	}
+	raw = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || r == utf8.RuneError {
+			return -1
+		}
+		return r
+	}, raw)
+	raw = strings.TrimSpace(raw)
+	if raw == "" || raw == "." || raw == ".." {
+		return "document.pdf"
+	}
+	if utf8.RuneCountInString(raw) > maxFilenameLength {
+		raw = string([]rune(raw)[:maxFilenameLength])
+	}
+	return raw
+}
+
+// writerFunc lets a function be used where an io.Writer is expected.
+type writerFunc func(p []byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }

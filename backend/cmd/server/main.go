@@ -13,6 +13,7 @@ import (
 
 	"siteledger/internal/config"
 	"siteledger/internal/httpapi"
+	"siteledger/internal/storage"
 	"siteledger/internal/store"
 )
 
@@ -40,9 +41,14 @@ func main() {
 	}
 	db := store.New(pool)
 
+	files, err := storage.NewLocal(cfg.StorageDir)
+	if err != nil {
+		log.Fatalf("starting: %v", err)
+	}
+
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
-		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Database: db}),
+		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Database: db}),
 		// Without a limit, a client that opens a connection and never finishes sending
 		// its headers holds that connection forever. Always set these.
 		ReadHeaderTimeout: 5 * time.Second,
