@@ -74,6 +74,8 @@ func NewRouter(deps Deps) http.Handler {
 	h := &handlers{deps: deps}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", h.health)
+	// The front page's "try it": runs the reconciliation engine on four typed quantities. No data involved.
+	mux.HandleFunc("GET /api/playground/reconcile", h.playground)
 	if deps.Projects != nil {
 		mux.HandleFunc("POST /api/projects", h.createProject)
 		mux.HandleFunc("GET /api/projects", h.listProjects)
