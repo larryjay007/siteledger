@@ -26,6 +26,9 @@ type Config struct {
 	// StorageDir is the folder uploaded files are kept in. It must not be inside any
 	// folder that a web server publishes.
 	StorageDir string
+	// StaticDir is the folder holding the built frontend (index.html and assets). Empty means the
+	// server only serves the API.
+	StaticDir string
 	// PdftotextPath is the program that reads text out of PDFs. The default finds it on PATH.
 	PdftotextPath string
 	// GeminiAPIKey is the model service's key. It is a secret: never log it or send it to a
@@ -48,6 +51,7 @@ func loadFrom(path string) Config {
 		Port:          getenv("PORT", "8080"),
 		DatabaseURL:   getenv("DATABASE_URL", ""),
 		StorageDir:    getenv("STORAGE_DIR", "storage"),
+		StaticDir:     getenv("STATIC_DIR", ""),
 		PdftotextPath: getenv("PDFTOTEXT_PATH", "pdftotext"),
 		GeminiAPIKey:  getenv("GEMINI_API_KEY", ""),
 		GeminiModel:   getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),

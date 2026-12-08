@@ -4,6 +4,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"log"
 	"net/http"
 	"time"
@@ -49,6 +50,10 @@ type Deps struct {
 	// findings are shown but not recorded.
 	Discrepancies DiscrepancyStore
 	Database      Pinger
+	// Web is the built frontend. When set, the server also serves the pages, so one program and
+	// one address are all a deployment needs. When nil, only the API is served (local development
+	// serves the pages with Vite).
+	Web fs.FS
 }
 
 type handlers struct {
@@ -101,6 +106,9 @@ func NewRouter(deps Deps) http.Handler {
 				}
 			}
 		}
+	}
+	if deps.Web != nil {
+		mux.Handle("/", spaHandler(deps.Web))
 	}
 	return mux
 }

@@ -4,11 +4,13 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -71,10 +73,20 @@ func main() {
 		log.Print("GEMINI_API_KEY is not set: documents are stored but not read by the model.")
 	}
 
+	// With a built frontend folder the server serves the pages too.
+	var web fs.FS
+	if cfg.StaticDir != "" {
+		if _, err := os.Stat(filepath.Join(cfg.StaticDir, "index.html")); err != nil {
+			log.Fatalf("starting: STATIC_DIR %q has no index.html: build the frontend first (npm run build)", cfg.StaticDir)
+		}
+		web = os.DirFS(cfg.StaticDir)
+		log.Printf("serving the web pages from %s", cfg.StaticDir)
+	}
+
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Text: &pdftext.Pdftotext{Binary: cfg.PdftotextPath}, Jobs: jobs, Matches: db,
-			Discrepancies: db, Database: db}),
+			Discrepancies: db, Database: db, Web: web}),
 		// Without a limit, a client that opens a connection and never finishes sending
 		// its headers holds that connection forever. Always set these.
 		ReadHeaderTimeout: 5 * time.Second,
