@@ -124,7 +124,10 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/nope)" = 404
 
           echo "--- the server runs without root, and pdftotext is there"
-          test "$(docker exec app id -u)" != 0
+          # "docker exec" always opens a root shell, so ask about the server process itself (PID 1).
+          uid="$(docker exec app awk '/^Uid:/ {print $2}' /proc/1/status)"
+          echo "server runs as uid $uid"
+          test "$uid" != 0
           docker exec app pdftotext -v
 
           echo "--- upload a sample PDF: it is stored on the volume and its text is read"
