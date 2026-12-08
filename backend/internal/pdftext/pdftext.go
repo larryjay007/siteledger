@@ -59,6 +59,16 @@ type Pdftotext struct {
 	modeErr  error
 }
 
+// modeFromVersion picks the option from the program's version banner. Poppler's banner also
+// carries Xpdf's copyright line ("Glyph & Cog"), because Poppler began as a fork of Xpdf, so
+// "Poppler" has to be checked first.
+func modeFromVersion(banner string) string {
+	if strings.Contains(banner, "Poppler") {
+		return "-layout"
+	}
+	return "-table"
+}
+
 // tableMode returns the option that keeps table rows on one line. Xpdf (what Windows
 // installs often provide) calls it -table; Poppler (what Linux packages provide) has no
 // such option and its -layout does the same job. Which one is installed is found out once
@@ -70,11 +80,7 @@ func (p *Pdftotext) tableMode(ctx context.Context, binary string) (string, error
 			p.modeErr = fmt.Errorf("running %s: %w", binary, err)
 			return
 		}
-		if strings.Contains(string(out), "Glyph & Cog") {
-			p.mode = "-table"
-		} else {
-			p.mode = "-layout"
-		}
+		p.mode = modeFromVersion(string(out))
 	})
 	return p.mode, p.modeErr
 }

@@ -26,6 +26,21 @@ func TestSplitPages(t *testing.T) {
 	}
 }
 
+func TestModeFromVersion(t *testing.T) {
+	// Real banners: Poppler repeats Xpdf's copyright line, which once fooled the detection.
+	poppler := "pdftotext version 26.01.0
+Copyright 2005-2026 The Poppler Developers - http://poppler.freedesktop.org
+Copyright 1996-2011, 2022 Glyph & Cog, LLC"
+	xpdf := "pdftotext version 4.00
+Copyright 1996-2017 Glyph & Cog, LLC"
+	if got := modeFromVersion(poppler); got != "-layout" {
+		t.Errorf("Poppler banner -> %s, want -layout", got)
+	}
+	if got := modeFromVersion(xpdf); got != "-table" {
+		t.Errorf("Xpdf banner -> %s, want -table", got)
+	}
+}
+
 func TestCleanMakesTextSafeToStore(t *testing.T) {
 	in := "a\x00b  \r\nline two\t\rline three\xff\xfe"
 	got := clean(in)
