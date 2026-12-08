@@ -3,6 +3,7 @@ import { eventNote, eventText } from '../lib/discrepancyLabels'
 import { formatDateTime } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 import type { Dashboard } from '../types/api'
+import { AnimatedNumber } from './AnimatedNumber'
 import { ErrorBox, Loading } from './LoadState'
 
 interface Props {
@@ -94,7 +95,9 @@ function nextStep(d: Dashboard): string {
 function Tile(props: { label: string; value: string; hint: string; emphasis?: boolean }) {
   return (
     <div className={`tile${props.emphasis === true ? ' tile--attention' : ''}`}>
-      <p className="tile__value">{props.value}</p>
+      <p className="tile__value">
+        <AnimatedNumber text={props.value} />
+      </p>
       <p className="tile__label">{props.label}</p>
       <p className="tile__hint">{props.hint}</p>
     </div>
