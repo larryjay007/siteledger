@@ -333,3 +333,101 @@ a {
   background: var(--bad-bg);
   color: var(--bad);
 }
+
+/* Documents ------------------------------------------------------------------ */
+
+.dropzone {
+  border: 2px dashed var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-4);
+  text-align: center;
+  background: var(--bg);
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.dropzone--active {
+  border-color: var(--brand);
+  background: #eaeff6;
+}
+
+.dropzone__title {
+  margin: 0 0 var(--space-1);
+  font-weight: 600;
+}
+
+.dropzone__hint {
+  margin: 0 0 var(--space-3);
+  color: var(--muted);
+}
+
+.upload-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+}
+
+.upload {
+  display: grid;
+  grid-template-columns: 1fr auto minmax(8rem, auto);
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.upload__name {
+  overflow-wrap: anywhere;
+}
+
+.upload__size,
+.muted {
+  color: var(--muted);
+}
+
+.upload__status--ok {
+  color: var(--ok);
+  font-weight: 600;
+}
+
+.upload__status--bad {
+  color: var(--bad);
+  grid-column: 1 / -1;
+}
+
+.doc-table-wrap {
+  overflow-x: auto;
+}
+
+.doc-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: var(--space-4);
+}
+
+.doc-table th,
+.doc-table td {
+  text-align: left;
+  padding: var(--space-2) var(--space-3) var(--space-2) 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.doc-table td:not(:first-child),
+.doc-table th:not(:first-child) {
+  white-space: nowrap;
+}
+
+.doc-table th {
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.doc-flag {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) var(--space-2);
+  background: var(--warn-bg);
+  color: var(--warn);
+  border-radius: var(--radius);
+  font-size: 0.85rem;
+}

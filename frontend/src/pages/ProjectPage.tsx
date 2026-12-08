@@ -1,5 +1,7 @@
 import { Link, useParams } from 'react-router-dom'
-import { getProject } from '../api/client'
+import { getProject, listDocuments } from '../api/client'
+import { DocumentList } from '../components/DocumentList'
+import { DocumentUpload } from '../components/DocumentUpload'
 import { EmptyState, ErrorBox, Loading } from '../components/LoadState'
 import { formatDate } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
@@ -8,6 +10,7 @@ import { useLoad } from '../lib/useLoad'
 export function ProjectPage() {
   const { id = '' } = useParams()
   const { load, reload } = useLoad(() => getProject(id), [id])
+  const docs = useLoad(() => listDocuments(id), [id])
 
   return (
     <>
@@ -27,10 +30,19 @@ export function ProjectPage() {
 
           <section className="card" aria-labelledby="documents-heading">
             <h2 id="documents-heading">Documents</h2>
-            <EmptyState>
-              <p>No documents yet.</p>
-              <p>Uploading purchase orders, dispatch notes, receiving reports and invoices comes next.</p>
-            </EmptyState>
+            <DocumentUpload projectId={load.data.id} onUploaded={docs.reload} />
+
+            {docs.load.kind === 'loading' && <Loading>Loading the documents…</Loading>}
+            {docs.load.kind === 'error' && <ErrorBox message={docs.load.message} onRetry={docs.reload} />}
+            {docs.load.kind === 'ready' &&
+              (docs.load.data.length === 0 ? (
+                <EmptyState>
+                  <p>No documents yet.</p>
+                  <p>Upload the purchase order, delivery note, receiving report and invoice for a purchase to begin.</p>
+                </EmptyState>
+              ) : (
+                <DocumentList documents={docs.load.data} />
+              ))}
           </section>
         </>
       )}

@@ -1,0 +1,49 @@
+import { documentFileUrl } from '../api/client'
+import { documentStatusLabel, documentTypeLabel } from '../lib/documentLabels'
+import { formatDate, formatFileSize } from '../lib/format'
+import type { DocumentRecord } from '../types/api'
+
+interface Props {
+  documents: DocumentRecord[]
+}
+
+/** A project's documents, newest first. */
+export function DocumentList({ documents }: Props) {
+  const nameOf = new Map(documents.map((d) => [d.id, d.originalFilename]))
+  return (
+    <div className="doc-table-wrap">
+      <table className="doc-table">
+        <thead>
+          <tr>
+            <th scope="col">File</th>
+            <th scope="col">Type</th>
+            <th scope="col">Status</th>
+            <th scope="col">Size</th>
+            <th scope="col">Uploaded</th>
+          </tr>
+        </thead>
+        <tbody>
+          {documents.map((doc) => (
+            <tr key={doc.id}>
+              <td>
+                <a href={documentFileUrl(doc.projectId, doc.id)} target="_blank" rel="noreferrer">
+                  {doc.originalFilename}
+                </a>
+                {doc.duplicateOf !== null && (
+                  <p className="doc-flag">
+                    Identical to an earlier upload{nameOf.has(doc.duplicateOf) ? `: ${nameOf.get(doc.duplicateOf)}` : ''}. It is kept and flagged
+                    so it can be counted once.
+                  </p>
+                )}
+              </td>
+              <td className={doc.docType === null ? 'muted' : undefined}>{documentTypeLabel(doc.docType)}</td>
+              <td>{documentStatusLabel(doc.status)}</td>
+              <td>{formatFileSize(doc.sizeBytes)}</td>
+              <td>{formatDate(doc.uploadedAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
