@@ -1,23 +1,19 @@
-import { ServerStatus } from './components/ServerStatus'
-import { APP_NAME, TAGLINE } from './lib/brand'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { AppLayout } from './components/AppLayout'
+import { NotFoundPage } from './pages/NotFoundPage'
+import { ProjectPage } from './pages/ProjectPage'
+import { ProjectsPage } from './pages/ProjectsPage'
 
 function App() {
   return (
-    <>
-      <header className="app-header">
-        <div className="container">
-          <span className="wordmark">{APP_NAME}</span>
-        </div>
-      </header>
-      <main className="container">
-        <h1>Your purchase records, side by side</h1>
-        <p className="lede">{TAGLINE}</p>
-        <section className="card" aria-labelledby="system-heading">
-          <h2 id="system-heading">System</h2>
-          <ServerStatus />
-        </section>
-      </main>
-    </>
+    <Routes>
+      <Route element={<AppLayout />}>
+        <Route path="/" element={<Navigate to="/projects" replace />} />
+        <Route path="/projects" element={<ProjectsPage />} />
+        <Route path="/projects/:id" element={<ProjectPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
   )
 }
 

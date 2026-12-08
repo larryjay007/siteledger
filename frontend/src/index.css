@@ -125,3 +125,211 @@ p {
   background: var(--bad-bg);
   color: var(--bad);
 }
+
+/* ---- Navigation ---- */
+
+.app-header__inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.app-header a {
+  color: var(--brand-ink);
+  text-decoration: none;
+}
+
+.nav-link {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius);
+}
+
+.nav-link:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.app-footer {
+  border-top: 1px solid var(--line);
+  margin-top: var(--space-5);
+}
+
+/* A visible focus ring for keyboard users, on everything that can be focused. */
+:focus-visible {
+  outline: 3px solid var(--highlight);
+  outline-offset: 2px;
+}
+
+a {
+  color: var(--brand);
+}
+
+.breadcrumb {
+  margin-bottom: var(--space-2);
+  font-size: 0.9rem;
+}
+
+.meta {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* ---- Layout ---- */
+
+.two-column {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+
+@media (min-width: 52rem) {
+  .two-column {
+    grid-template-columns: 3fr 2fr;
+  }
+}
+
+.two-column .card {
+  margin-top: 0;
+}
+
+/* ---- Buttons ---- */
+
+.button {
+  font: inherit;
+  font-weight: 600;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+
+.button:disabled {
+  cursor: progress;
+  opacity: 0.65;
+}
+
+.button--primary {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: #172c49;
+}
+
+.button--secondary {
+  background: var(--surface);
+  color: var(--brand);
+  border-color: var(--brand);
+}
+
+/* ---- Forms ---- */
+
+.field {
+  margin-bottom: var(--space-3);
+}
+
+.field label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: var(--space-1);
+}
+
+.optional {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.field input,
+.field textarea {
+  width: 100%;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid #8a8f9a;
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.form-error {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+}
+
+/* ---- Lists ---- */
+
+.project-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+
+.project-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.project-card:hover {
+  border-color: var(--brand);
+}
+
+.project-card__name {
+  font-weight: 700;
+  color: var(--brand);
+}
+
+.project-card__description {
+  color: var(--ink);
+}
+
+.project-card__meta {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+/* ---- Loading, empty and error states ---- */
+
+.state {
+  border-radius: var(--radius);
+  padding: var(--space-3) var(--space-4);
+  margin: 0 0 var(--space-3);
+}
+
+.state p {
+  margin: 0 0 var(--space-2);
+}
+
+.state p:last-child {
+  margin-bottom: 0;
+}
+
+.state--loading {
+  color: var(--muted);
+}
+
+.state--empty {
+  background: var(--surface);
+  border: 1px dashed var(--line);
+  color: var(--muted);
+}
+
+.state--error {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
