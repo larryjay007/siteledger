@@ -20,6 +20,12 @@ func testPool(t *testing.T) *pgxpool.Pool {
 	t.Helper()
 	raw := os.Getenv("DATABASE_URL_TEST")
 	if raw == "" {
+		// GitHub Actions (and most CI systems) set CI=true. There, a missing database means
+		// the workflow is misconfigured, and skipping would let the tests "pass" while
+		// proving nothing: Go reports a package whose tests were all skipped as "ok".
+		if os.Getenv("CI") != "" {
+			t.Fatal("DATABASE_URL_TEST is not set in CI: the database tests must run there, not be skipped")
+		}
 		t.Skip("DATABASE_URL_TEST is not set; skipping the database tests")
 	}
 	parsed, err := url.Parse(raw)
