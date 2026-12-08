@@ -115,7 +115,7 @@ func NewRouter(deps Deps) http.Handler {
 	if deps.Web != nil {
 		mux.Handle("/", spaHandler(deps.Web))
 	}
-	return withCORS(deps.AllowedOrigins, mux)
+	return withSecurityHeaders(withCORS(deps.AllowedOrigins, withRateLimit(newLimiter(defaultRateLimits, time.Now), mux)))
 }
 
 // health answers "is the server up, and can it reach its database?". The frontend and,
