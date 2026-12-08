@@ -378,10 +378,10 @@ func (h *handlers) downloadDocument(w http.ResponseWriter, r *http.Request) {
 	// "inline" lets the browser show it; FormatMediaType quotes and encodes the name, so a
 	// filename with quotes, newlines or non-ASCII letters cannot break the header.
 	h2.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": doc.OriginalFilename}))
-	// Never let the browser guess a different type, and never let the PDF run active content
-	// in the page's own origin.
+	// Never let the browser guess a different type: an uploaded file must be shown as the PDF
+	// it was checked to be, never as HTML. (A "Content-Security-Policy: sandbox" header would
+	// add isolation, but it also stops browsers' PDF viewers from showing the file at all.)
 	h2.Set("X-Content-Type-Options", "nosniff")
-	h2.Set("Content-Security-Policy", "sandbox")
 	h2.Set("Cache-Control", "private, max-age=3600")
 	http.ServeContent(w, r, "", doc.UploadedAt, file)
 }
