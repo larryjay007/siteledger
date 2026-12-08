@@ -86,3 +86,10 @@ func isInvalidText(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "22P02"
 }
+
+// isForeignKeyViolation reports SQLSTATE 23503: the row refers to something that does not
+// exist, for example a document for a project that was never created.
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}

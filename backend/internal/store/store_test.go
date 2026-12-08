@@ -171,3 +171,132 @@ func TestDatabaseRefusesWhatTheAPIShouldHaveCaught(t *testing.T) {
 		t.Error("a 2001-character description was accepted by the database")
 	}
 }
+
+func newDoc(projectID, stored, hash string) NewDocument {
+	return NewDocument{
+		ProjectID: projectID, OriginalFilename: "Invoice 3340.pdf", StoredName: stored,
+		SHA256: hash, SizeBytes: 1234, MimeType: "application/pdf",
+	}
+}
+
+func TestAddAndListDocuments(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "Lekki Phase 2", "")
+
+	empty, err := s.ListDocuments(ctx, p.ID)
+	if err != nil || empty == nil || len(empty) != 0 {
+		t.Fatalf("empty list = %#v, %v; want a non-nil empty slice", empty, err)
+	}
+
+	hashA := strings.Repeat("a", 64)
+	d, err := s.AddDocument(ctx, newDoc(p.ID, "aaaaaaaaaaaaaaaa.pdf", hashA))
+	if err != nil {
+		t.Fatalf("AddDocument: %v", err)
+	}
+	if d.Status != "uploaded" || d.DocType != nil || d.PageCount != nil || d.DuplicateOf != nil {
+		t.Errorf("a new document should be 'uploaded' with nothing filled in yet: %+v", d)
+	}
+	if d.UploadedAt.IsZero() || d.ID == "" {
+		t.Errorf("id/time not set by the database: %+v", d)
+	}
+
+	got, err := s.GetDocument(ctx, p.ID, d.ID)
+	if err != nil || got.ID != d.ID || got.StoredName != "aaaaaaaaaaaaaaaa.pdf" {
+		t.Errorf("GetDocument = %+v, %v", got, err)
+	}
+	list, _ := s.ListDocuments(ctx, p.ID)
+	if len(list) != 1 {
+		t.Errorf("list has %d documents, want 1", len(list))
+	}
+}
+
+func TestIdenticalFileIsFlaggedAsDuplicateNotRejected(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	other, _ := s.CreateProject(ctx, "Other", "")
+	hash := strings.Repeat("b", 64)
+
+	first, _ := s.AddDocument(ctx, newDoc(p.ID, "bbbbbbbbbbbbbbb1.pdf", hash))
+	second, err := s.AddDocument(ctx, newDoc(p.ID, "bbbbbbbbbbbbbbb2.pdf", hash))
+	if err != nil {
+		t.Fatalf("a duplicate must be stored, not rejected: %v", err)
+	}
+	if second.DuplicateOf == nil || *second.DuplicateOf != first.ID {
+		t.Errorf("DuplicateOf = %v, want %s", second.DuplicateOf, first.ID)
+	}
+	third, _ := s.AddDocument(ctx, newDoc(p.ID, "bbbbbbbbbbbbbbb3.pdf", hash))
+	if third.DuplicateOf == nil || *third.DuplicateOf != first.ID {
+		t.Errorf("a third copy should point at the first, got %v", third.DuplicateOf)
+	}
+
+	// The same file in a different project is not a duplicate: projects are separate.
+	elsewhere, _ := s.AddDocument(ctx, newDoc(other.ID, "bbbbbbbbbbbbbbb4.pdf", hash))
+	if elsewhere.DuplicateOf != nil {
+		t.Errorf("a file in another project was flagged as a duplicate")
+	}
+}
+
+func TestDocumentsAreScopedToTheirProject(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	a, _ := s.CreateProject(ctx, "A", "")
+	b, _ := s.CreateProject(ctx, "B", "")
+	d, _ := s.AddDocument(ctx, newDoc(a.ID, "cccccccccccccccc.pdf", strings.Repeat("c", 64)))
+
+	if _, err := s.GetDocument(ctx, b.ID, d.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a document was reachable through another project: %v", err)
+	}
+	for _, id := range []string{"not-a-uuid", "", "00000000-0000-0000-0000-000000000000"} {
+		if _, err := s.GetDocument(ctx, a.ID, id); !errors.Is(err, ErrNotFound) {
+			t.Errorf("GetDocument(%q) = %v, want ErrNotFound", id, err)
+		}
+	}
+	if _, err := s.AddDocument(ctx, newDoc("00000000-0000-0000-0000-000000000000", "dddddddddddddddd.pdf", strings.Repeat("d", 64))); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a document for a missing project: %v, want ErrNotFound", err)
+	}
+}
+
+func TestDatabaseRefusesBadDocuments(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+
+	bad := newDoc(p.ID, "eeeeeeeeeeeeeeee.pdf", "not-a-hash")
+	if _, err := s.AddDocument(ctx, bad); err == nil {
+		t.Error("a malformed hash was accepted")
+	}
+	zero := newDoc(p.ID, "eeeeeeeeeeeeeee2.pdf", strings.Repeat("e", 64))
+	zero.SizeBytes = 0
+	if _, err := s.AddDocument(ctx, zero); err == nil {
+		t.Error("an empty file was accepted")
+	}
+	if _, err := pool.Exec(ctx, "UPDATE documents SET status = 'nonsense'"); err == nil {
+		// no rows to update is also fine; add one and try again
+		d, _ := s.AddDocument(ctx, newDoc(p.ID, "eeeeeeeeeeeeeee3.pdf", strings.Repeat("f", 64)))
+		if _, err := pool.Exec(ctx, "UPDATE documents SET status = 'nonsense' WHERE id = $1::uuid", d.ID); err == nil {
+			t.Error("an invalid status was accepted")
+		}
+	}
+}
+
+func TestDeletingAProjectDeletesItsDocuments(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	s.AddDocument(ctx, newDoc(p.ID, "9999999999999999.pdf", strings.Repeat("9", 64)))
+	if _, err := pool.Exec(ctx, "DELETE FROM projects WHERE id = $1::uuid", p.ID); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	pool.QueryRow(ctx, "SELECT count(*) FROM documents").Scan(&n)
+	if n != 0 {
+		t.Errorf("%d documents survived their project", n)
+	}
+}
