@@ -54,6 +54,9 @@ type Deps struct {
 	// one address are all a deployment needs. When nil, only the API is served (local development
 	// serves the pages with Vite).
 	Web fs.FS
+	// AllowedOrigins are the other web addresses whose pages may call the API from a browser (for example
+	// the frontend hosted on Vercel). Empty means only this server's own pages.
+	AllowedOrigins []string
 }
 
 type handlers struct {
@@ -110,7 +113,7 @@ func NewRouter(deps Deps) http.Handler {
 	if deps.Web != nil {
 		mux.Handle("/", spaHandler(deps.Web))
 	}
-	return mux
+	return withCORS(deps.AllowedOrigins, mux)
 }
 
 // health answers "is the server up, and can it reach its database?". The frontend and,
