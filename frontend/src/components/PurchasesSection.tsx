@@ -9,6 +9,8 @@ import { ErrorBox, Loading } from './LoadState'
 interface Props {
   projectId: string
   documents: DocumentRecord[]
+  /** Called after a decision is saved or undone, so other figures built on the grouping reload. */
+  onChanged: () => void
 }
 
 /**
@@ -16,7 +18,7 @@ interface Props {
  * number are grouped by themselves. A document that quotes nothing (an invoice without an
  * order number) is only ever suggested: a person confirms it or says "not this one".
  */
-export function PurchasesSection({ projectId, documents }: Props) {
+export function PurchasesSection({ projectId, documents, onChanged }: Props) {
   // Reload when a document is added, finished reading or re-typed.
   const signature = documents.map((d) => `${d.id}:${d.status}:${d.docType ?? ''}`).join('|')
   const token = `${projectId}:${signature}`
@@ -34,6 +36,7 @@ export function PurchasesSection({ projectId, documents }: Props) {
     setProblem('')
     try {
       setDecided({ token, view: await action() })
+      onChanged()
     } catch (error) {
       setProblem(errorText(error))
     } finally {

@@ -9,6 +9,7 @@ import type {
   NewProject,
   PageText,
   Project,
+  Reconciliation,
   ProjectList,
 } from '../types/api'
 
@@ -224,4 +225,9 @@ export function decideMatch(
 export function undoMatchDecision(projectId: string, documentId: string, transactionKey: string): Promise<Matches> {
   const query = `?documentId=${encodeURIComponent(documentId)}&transactionKey=${encodeURIComponent(transactionKey)}`
   return request<Matches>(`${matchesPath(projectId)}/decisions${query}`, { method: 'DELETE' })
+}
+
+/** For each purchase: the four totals per material, what needs review, and what is still due. */
+export function getReconciliation(projectId: string): Promise<Reconciliation> {
+  return request<Reconciliation>(`/api/projects/${encodeURIComponent(projectId)}/reconciliation`)
 }

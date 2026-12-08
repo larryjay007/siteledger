@@ -12,3 +12,10 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
+
+/** "2026-12-08" becomes "8 Dec 2026", read as a calendar day so no time zone can move it. */
+export function formatDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number)
+  if (!year || !month || !date) return day
+  return dateFormat.format(new Date(year, month - 1, date))
+}

@@ -1,9 +1,11 @@
+import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getProject, listDocuments } from '../api/client'
 import { DocumentList } from '../components/DocumentList'
 import { DocumentUpload } from '../components/DocumentUpload'
 import { EmptyState, ErrorBox, Loading } from '../components/LoadState'
 import { PurchasesSection } from '../components/PurchasesSection'
+import { ReconciliationSection } from '../components/ReconciliationSection'
 import { formatDate } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 
@@ -12,6 +14,8 @@ export function ProjectPage() {
   const { id = '' } = useParams()
   const { load, reload } = useLoad(() => getProject(id), [id])
   const docs = useLoad(() => listDocuments(id), [id])
+  // Counts decisions about which purchase a document belongs to; the reconciliation reloads on each.
+  const [groupingChanges, setGroupingChanges] = useState(0)
 
   return (
     <>
@@ -47,7 +51,18 @@ export function ProjectPage() {
           </section>
 
           {docs.load.kind === 'ready' && docs.load.data.length > 0 && (
-            <PurchasesSection projectId={load.data.id} documents={docs.load.data} />
+            <PurchasesSection
+              projectId={load.data.id}
+              documents={docs.load.data}
+              onChanged={() => setGroupingChanges((n) => n + 1)}
+            />
+          )}
+
+          {docs.load.kind === 'ready' && docs.load.data.length > 0 && (
+            <ReconciliationSection
+              projectId={load.data.id}
+              version={`${docs.load.data.map((d) => `${d.id}:${d.status}:${d.docType ?? ''}`).join('|')}#${groupingChanges}`}
+            />
           )}
         </>
       )}

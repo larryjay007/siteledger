@@ -181,3 +181,71 @@ export interface Matches {
   unmatched: MatchDoc[]
   notReady: NotMatchedYet[]
 }
+
+/** Where a figure was read: the document, page and the text itself. */
+export interface Evidence {
+  documentId: string
+  filename: string
+  lineItemId: string
+  page: number
+  excerpt: string
+  field: string
+  value: string
+}
+
+export type FindingPriority = 'high' | 'medium' | 'low'
+
+export interface Finding {
+  kind: string
+  priority: FindingPriority
+  summary: string
+  material: string
+  unit: string
+  /** Quantities are exact decimal text such as "92", never floating point numbers. */
+  expected: string | null
+  actual: string | null
+  difference: string | null
+  fingerprint: string
+  evidence: Evidence[]
+}
+
+/** One material's totals across the purchase's confirmed documents; null means "not on any". */
+export interface ReconciliationRow {
+  material: string
+  unit: string
+  ordered: string | null
+  dispatched: string | null
+  received: string | null
+  invoiced: string | null
+  comparable: boolean
+}
+
+export interface OutstandingItem {
+  material: string
+  unit: string
+  quantity: string
+  /** YYYY-MM-DD, or null when no document gives a delivery date. */
+  scheduled: string | null
+}
+
+export interface WaitingDocument {
+  documentId: string
+  filename: string
+  type: string
+}
+
+export interface PurchaseReconciliation {
+  key: string
+  label: string
+  /** False while some documents are not confirmed: the figures cover only the confirmed ones. */
+  complete: boolean
+  rows: ReconciliationRow[]
+  findings: Finding[]
+  outstanding: OutstandingItem[]
+  waiting: WaitingDocument[]
+  questions: string[]
+}
+
+export interface Reconciliation {
+  purchases: PurchaseReconciliation[]
+}

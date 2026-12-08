@@ -849,3 +849,111 @@ a {
   cursor: pointer;
   color: var(--muted);
 }
+
+/* Reconciliation: four totals per material, findings with their evidence. */
+.recon {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.recon__waiting {
+  background: var(--warn-bg);
+  border: 1px solid var(--highlight);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  margin: 0 0 var(--space-3);
+}
+
+.recon__scroll {
+  overflow-x: auto;
+}
+
+.recon__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.recon__table th,
+.recon__table td {
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+}
+
+.recon__table th:first-child {
+  text-align: left;
+  font-weight: 600;
+}
+
+.recon__table thead th {
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.recon__none {
+  color: var(--muted);
+}
+
+.purchases__block h4 {
+  margin: 0 0 var(--space-2);
+  font-size: 0.95rem;
+}
+
+.finding {
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.finding--high {
+  border-left-color: var(--bad);
+  background: var(--bad-bg);
+}
+
+.finding--medium {
+  border-left-color: var(--highlight);
+  background: var(--warn-bg);
+}
+
+.finding--low {
+  border-left-color: var(--muted);
+}
+
+.finding__head {
+  margin: 0;
+}
+
+.finding details {
+  font-size: 0.85rem;
+  margin-top: var(--space-1);
+}
+
+.finding summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.finding__evidence {
+  list-style: none;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+}
+
+.finding__evidence li {
+  margin-bottom: var(--space-2);
+}
+
+.finding__excerpt {
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) var(--space-2);
+  border-left: 3px solid var(--line);
+  background: var(--surface);
+  font-family: ui-monospace, monospace;
+  white-space: pre-wrap;
+}
