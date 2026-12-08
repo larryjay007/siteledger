@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { Link } from 'react-router-dom'
 import { HeroScene } from '../components/landing/HeroScene'
+import { LandingSections } from '../components/landing/Sections'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useReducedMotion } from '../lib/useReducedMotion'
 import { APP_NAME } from '../lib/brand'
@@ -64,7 +65,7 @@ export function LandingPage() {
           </div>
         </div>
       </section>
-      <div id="how" />
+      <LandingSections />
     </>
   )
 }
