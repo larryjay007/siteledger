@@ -53,3 +53,82 @@ export interface DocumentRecord {
 export interface DocumentList {
   documents: DocumentRecord[]
 }
+
+export type FieldName =
+  | 'reference'
+  | 'supplier_name'
+  | 'document_date'
+  | 'project'
+  | 'po_reference'
+  | 'delivery_note_reference'
+  | 'scheduled_delivery_date'
+  | 'remarks'
+  | 'total_amount'
+
+/** Where a value came from: the model, a model value a person corrected, or typed by hand. */
+export type ValueSource = 'ai' | 'user_corrected' | 'manual'
+
+export interface FieldValue {
+  id: string
+  name: FieldName
+  value: string
+  /** What the model first read. null when a person typed the value from nothing. */
+  originalValue: string | null
+  normalized: string
+  source: ValueSource
+  verified: boolean
+  sourcePage: number | null
+  sourceExcerpt: string
+}
+
+export interface LineItem {
+  id: string
+  lineNumber: number
+  description: string
+  specification: string
+  unit: string
+  /** Exact decimals as text ("92.0000"), or null when the document does not show them. */
+  quantity: string | null
+  unitPrice: string | null
+  total: string | null
+  currency: string
+  rawQuantity: string
+  rawUnitPrice: string
+  rawTotal: string
+  source: ValueSource
+  verified: boolean
+  sourcePage: number | null
+  sourceExcerpt: string
+}
+
+export interface ExtractionRun {
+  id: string
+  provider: string
+  model: string
+  promptVersion: string
+  status: 'ok' | 'failed'
+  error: string
+  warnings: string[]
+  createdAt: string
+}
+
+export interface Extraction {
+  run: ExtractionRun | null
+  fields: FieldValue[]
+  lineItems: LineItem[]
+}
+
+export interface PageText {
+  pageNumber: number
+  text: string
+}
+
+/** What a person can type for a material row. Numbers are text, checked by the server. */
+export interface LineItemInput {
+  description: string
+  specification: string
+  unit: string
+  quantity: string
+  unitPrice: string
+  total: string
+}

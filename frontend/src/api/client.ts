@@ -1,4 +1,15 @@
-import type { DocumentList, DocumentRecord, Health, NewProject, Project, ProjectList } from '../types/api'
+import type {
+  DocumentList,
+  DocumentRecord,
+  DocumentType,
+  Extraction,
+  Health,
+  LineItemInput,
+  NewProject,
+  PageText,
+  Project,
+  ProjectList,
+} from '../types/api'
 
 const UNREACHABLE = 'Cannot reach the server. Check that it is running.'
 
@@ -132,4 +143,59 @@ export function uploadDocument(
     form.append('file', file)
     xhr.send(form)
   })
+}
+
+function documentPath(projectId: string, documentId: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(documentId)}`
+}
+
+function sendJSON<T>(method: string, path: string, body?: unknown): Promise<T> {
+  return request<T>(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+}
+
+export function getDocument(projectId: string, documentId: string): Promise<DocumentRecord> {
+  return request<DocumentRecord>(documentPath(projectId, documentId))
+}
+
+export function getExtraction(projectId: string, documentId: string): Promise<Extraction> {
+  return request<Extraction>(`${documentPath(projectId, documentId)}/extraction`)
+}
+
+export async function getPages(projectId: string, documentId: string): Promise<PageText[]> {
+  const body = await request<{ pages: PageText[] }>(`${documentPath(projectId, documentId)}/pages`)
+  return body.pages
+}
+
+/** Sets a header value. An empty value removes it. Returns the document's values as they now stand. */
+export function setField(projectId: string, documentId: string, name: string, value: string): Promise<Extraction> {
+  return sendJSON('PUT', `${documentPath(projectId, documentId)}/fields/${encodeURIComponent(name)}`, { value })
+}
+
+export function updateLineItem(projectId: string, documentId: string, itemId: string, input: LineItemInput): Promise<Extraction> {
+  return sendJSON('PUT', `${documentPath(projectId, documentId)}/line-items/${encodeURIComponent(itemId)}`, input)
+}
+
+export function addLineItem(projectId: string, documentId: string, input: LineItemInput): Promise<Extraction> {
+  return sendJSON('POST', `${documentPath(projectId, documentId)}/line-items`, input)
+}
+
+export function deleteLineItem(projectId: string, documentId: string, itemId: string): Promise<Extraction> {
+  return sendJSON('DELETE', `${documentPath(projectId, documentId)}/line-items/${encodeURIComponent(itemId)}`)
+}
+
+export function setDocumentType(projectId: string, documentId: string, docType: DocumentType): Promise<DocumentRecord> {
+  return sendJSON('PUT', `${documentPath(projectId, documentId)}/type`, { docType })
+}
+
+export function verifyDocument(projectId: string, documentId: string): Promise<DocumentRecord> {
+  return sendJSON('POST', `${documentPath(projectId, documentId)}/verify`)
+}
+
+/** Asks for the document to be read (again) by the model. */
+export function extractDocument(projectId: string, documentId: string): Promise<DocumentRecord> {
+  return sendJSON('POST', `${documentPath(projectId, documentId)}/extract`)
 }
