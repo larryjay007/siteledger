@@ -79,9 +79,6 @@ func (s *Store) ListDocuments(ctx context.Context, projectID string) ([]Document
 	rows, err := s.pool.Query(ctx,
 		"SELECT "+documentColumns+" FROM documents WHERE project_id = $1::uuid ORDER BY uploaded_at DESC, id", projectID)
 	if err != nil {
-		if isInvalidText(err) {
-			return []Document{}, nil
-		}
 		return nil, fmt.Errorf("listing documents: %w", err)
 	}
 	defer rows.Close()
@@ -94,7 +91,11 @@ func (s *Store) ListDocuments(ctx context.Context, projectID string) ([]Document
 		}
 		docs = append(docs, d)
 	}
+	// pgx reports a malformed id here, after the rows are read, not when the query starts.
 	if err := rows.Err(); err != nil {
+		if isInvalidText(err) {
+			return []Document{}, nil
+		}
 		return nil, fmt.Errorf("listing documents: %w", err)
 	}
 	return docs, nil
@@ -113,4 +114,97 @@ func (s *Store) GetDocument(ctx context.Context, projectID, id string) (Document
 		return Document{}, fmt.Errorf("getting the document: %w", err)
 	}
 	return d, nil
+}
+
+// Page is the text of one page of a document. Page 1 is the first page.
+type Page struct {
+	PageNumber int    `json:"pageNumber"`
+	Text       string `json:"text"`
+}
+
+// SaveDocumentText stores the text read from a document, replacing any earlier reading, and
+// records the page count. It returns the document as updated.
+//
+// It is one transaction: either every page and the page count are saved, or none are, so a
+// document never has half its pages.
+func (s *Store) SaveDocumentText(ctx context.Context, id string, pages []string) (Document, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Document{}, fmt.Errorf("starting to save page text: %w", err)
+	}
+	// Rollback after a successful Commit does nothing, so this is always safe to defer.
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, "DELETE FROM document_pages WHERE document_id = $1::uuid", id); err != nil {
+		return Document{}, fmt.Errorf("clearing earlier page text: %w", err)
+	}
+	for i, text := range pages {
+		if _, err := tx.Exec(ctx,
+			"INSERT INTO document_pages (document_id, page_number, text) VALUES ($1::uuid, $2, $3)",
+			id, i+1, text); err != nil {
+			if isForeignKeyViolation(err) {
+				return Document{}, ErrNotFound
+			}
+			return Document{}, fmt.Errorf("saving page %d: %w", i+1, err)
+		}
+	}
+	row := tx.QueryRow(ctx,
+		"UPDATE documents SET page_count = $2, status_message = '' WHERE id = $1::uuid RETURNING "+documentColumns,
+		id, len(pages))
+	d, err := scanDocument(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Document{}, ErrNotFound
+	}
+	if err != nil {
+		return Document{}, fmt.Errorf("recording the page count: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Document{}, fmt.Errorf("saving page text: %w", err)
+	}
+	return d, nil
+}
+
+// MarkDocumentFailed records that a document could not be read, with a message for people.
+func (s *Store) MarkDocumentFailed(ctx context.Context, id, message string) (Document, error) {
+	row := s.pool.QueryRow(ctx,
+		"UPDATE documents SET status = 'failed', status_message = $2 WHERE id = $1::uuid RETURNING "+documentColumns,
+		id, message)
+	d, err := scanDocument(row)
+	if errors.Is(err, pgx.ErrNoRows) || isInvalidText(err) {
+		return Document{}, ErrNotFound
+	}
+	if err != nil {
+		return Document{}, fmt.Errorf("marking the document as failed: %w", err)
+	}
+	return d, nil
+}
+
+// ListPages returns a document's page text in order. The project id is part of the lookup so
+// a document cannot be read through the wrong project.
+func (s *Store) ListPages(ctx context.Context, projectID, documentID string) ([]Page, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT p.page_number, p.text
+		FROM document_pages p JOIN documents d ON d.id = p.document_id
+		WHERE d.project_id = $1::uuid AND d.id = $2::uuid
+		ORDER BY p.page_number`, projectID, documentID)
+	if err != nil {
+		return nil, fmt.Errorf("listing pages: %w", err)
+	}
+	defer rows.Close()
+
+	pages := []Page{}
+	for rows.Next() {
+		var p Page
+		if err := rows.Scan(&p.PageNumber, &p.Text); err != nil {
+			return nil, fmt.Errorf("reading a page: %w", err)
+		}
+		pages = append(pages, p)
+	}
+	if err := rows.Err(); err != nil {
+		if isInvalidText(err) {
+			return []Page{}, nil
+		}
+		return nil, fmt.Errorf("listing pages: %w", err)
+	}
+	return pages, nil
 }

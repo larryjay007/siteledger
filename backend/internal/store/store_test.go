@@ -300,3 +300,88 @@ func TestDeletingAProjectDeletesItsDocuments(t *testing.T) {
 		t.Errorf("%d documents survived their project", n)
 	}
 }
+
+func TestSaveAndReadPageText(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "1111111111111111.pdf", strings.Repeat("1", 64)))
+
+	got, err := s.SaveDocumentText(ctx, d.ID, []string{"first page", "", "third — Ọlá"})
+	if err != nil {
+		t.Fatalf("SaveDocumentText: %v", err)
+	}
+	if got.PageCount == nil || *got.PageCount != 3 {
+		t.Errorf("page count = %v, want 3", got.PageCount)
+	}
+	pages, err := s.ListPages(ctx, p.ID, d.ID)
+	if err != nil || len(pages) != 3 {
+		t.Fatalf("ListPages = %v, %v", pages, err)
+	}
+	if pages[0].PageNumber != 1 || pages[0].Text != "first page" || pages[1].Text != "" || pages[2].Text != "third — Ọlá" {
+		t.Errorf("unexpected pages: %+v", pages)
+	}
+
+	// Reading again replaces the earlier text; it does not add to it.
+	if _, err := s.SaveDocumentText(ctx, d.ID, []string{"only page"}); err != nil {
+		t.Fatal(err)
+	}
+	pages, _ = s.ListPages(ctx, p.ID, d.ID)
+	if len(pages) != 1 || pages[0].Text != "only page" {
+		t.Errorf("a second reading should replace the first: %+v", pages)
+	}
+}
+
+func TestPageTextIsScopedAndRefusesBadInput(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	a, _ := s.CreateProject(ctx, "A", "")
+	b, _ := s.CreateProject(ctx, "B", "")
+	d, _ := s.AddDocument(ctx, newDoc(a.ID, "2222222222222222.pdf", strings.Repeat("2", 64)))
+	s.SaveDocumentText(ctx, d.ID, []string{"secret"})
+
+	if pages, _ := s.ListPages(ctx, b.ID, d.ID); len(pages) != 0 {
+		t.Error("page text was readable through another project")
+	}
+	if pages, err := s.ListPages(ctx, a.ID, "not-a-uuid"); err != nil || len(pages) != 0 {
+		t.Errorf("a malformed id: %v, %v", pages, err)
+	}
+	if _, err := s.SaveDocumentText(ctx, "00000000-0000-0000-0000-000000000000", []string{"x"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("text for a missing document: %v, want ErrNotFound", err)
+	}
+	// A failed save must leave the earlier text untouched: it is one transaction.
+	if _, err := s.SaveDocumentText(ctx, d.ID, []string{"fine", "bad \x00 byte"}); err == nil {
+		t.Error("PostgreSQL accepted a NUL byte; the cleaning in pdftext is what prevents this")
+	}
+	pages, _ := s.ListPages(ctx, a.ID, d.ID)
+	if len(pages) != 1 || pages[0].Text != "secret" {
+		t.Errorf("a failed save changed the stored text: %+v", pages)
+	}
+}
+
+func TestMarkDocumentFailed(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "3333333333333333.pdf", strings.Repeat("3", 64)))
+
+	got, err := s.MarkDocumentFailed(ctx, d.ID, "This PDF has no readable text.")
+	if err != nil || got.Status != "failed" || got.StatusMessage != "This PDF has no readable text." {
+		t.Errorf("MarkDocumentFailed = %+v, %v", got, err)
+	}
+	if _, err := s.MarkDocumentFailed(ctx, "nope", "x"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a malformed id: %v, want ErrNotFound", err)
+	}
+}
+
+func TestListingWithAMalformedProjectIDIsEmptyNotAnError(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	docs, err := s.ListDocuments(context.Background(), "not-a-uuid")
+	if err != nil || docs == nil || len(docs) != 0 {
+		t.Errorf("ListDocuments = %#v, %v; want a non-nil empty slice", docs, err)
+	}
+}
