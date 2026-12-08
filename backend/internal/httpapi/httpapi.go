@@ -88,6 +88,7 @@ func NewRouter(deps Deps) http.Handler {
 				mux.HandleFunc("GET /api/projects/{id}/matches", h.getMatches)
 				mux.HandleFunc("PUT /api/projects/{id}/matches/decisions", h.decideMatch)
 				mux.HandleFunc("DELETE /api/projects/{id}/matches/decisions", h.undoMatchDecision)
+				mux.HandleFunc("GET /api/projects/{id}/reconciliation", h.getReconciliation)
 			}
 		}
 	}

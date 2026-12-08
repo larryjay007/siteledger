@@ -26,7 +26,7 @@ func mdoc(id, filename, typ, status string, fields map[string]string, items ...s
 	ex := store.Extraction{Items: items}
 	for name, v := range fields {
 		f := store.Field{Name: name, Value: v, Source: "ai"}
-		if name == "document_date" {
+		if name == "document_date" || name == "scheduled_delivery_date" {
 			f.Normalized = v
 		}
 		ex.Fields = append(ex.Fields, f)

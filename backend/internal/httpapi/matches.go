@@ -241,11 +241,19 @@ func toMatchDoc(d store.Document, ex store.Extraction) match.Doc {
 
 // ---- handlers ----
 
-// computeMatches reads a project's documents and decisions and builds the answer.
-func (h *handlers) computeMatches(ctx context.Context, projectID string) (matchesView, error) {
+// projectInputs is what matching and reconciliation both start from.
+type projectInputs struct {
+	docs      []store.Document
+	ext       map[string]store.Extraction
+	decisions []store.MatchDecision
+}
+
+// loadInputs reads a project's documents, what was read from the ones that are ready, and
+// the person's match decisions.
+func (h *handlers) loadInputs(ctx context.Context, projectID string) (projectInputs, error) {
 	docs, err := h.deps.Documents.ListDocuments(ctx, projectID)
 	if err != nil {
-		return matchesView{}, err
+		return projectInputs{}, err
 	}
 	ext := map[string]store.Extraction{}
 	for _, d := range docs {
@@ -254,15 +262,24 @@ func (h *handlers) computeMatches(ctx context.Context, projectID string) (matche
 		}
 		e, err := h.deps.Documents.GetExtraction(ctx, projectID, d.ID)
 		if err != nil {
-			return matchesView{}, err
+			return projectInputs{}, err
 		}
 		ext[d.ID] = e
 	}
 	decisions, err := h.deps.Matches.ListMatchDecisions(ctx, projectID)
 	if err != nil {
+		return projectInputs{}, err
+	}
+	return projectInputs{docs: docs, ext: ext, decisions: decisions}, nil
+}
+
+// computeMatches reads a project's documents and decisions and builds the answer.
+func (h *handlers) computeMatches(ctx context.Context, projectID string) (matchesView, error) {
+	in, err := h.loadInputs(ctx, projectID)
+	if err != nil {
 		return matchesView{}, err
 	}
-	return buildMatches(docs, ext, decisions), nil
+	return buildMatches(in.docs, in.ext, in.decisions), nil
 }
 
 // getMatches answers "which documents belong together in this project, and why?".
