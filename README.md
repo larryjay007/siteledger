@@ -20,3 +20,32 @@ was written during the hackathon. All demo documents are synthetic and labelled 
 - A missing value stays missing. Nothing is invented.
 - A difference is "needs review", never an accusation.
 - Every value links back to the page and text it came from.
+
+## Run it locally
+
+You need Go 1.25 or newer, Node 22 or newer and Git. Two terminals:
+
+```
+# Terminal 1: the API (http://localhost:8080)
+cd backend
+go run ./cmd/server
+
+# Terminal 2: the web app (http://localhost:5173)
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. The page shows "Server connected" when it can reach the API.
+In development the web app forwards requests for `/api` to the API, so there is nothing
+else to configure.
+
+Checks:
+
+```
+cd backend && go vet ./... && go test ./...
+cd frontend && npm run build && npm run lint
+```
+
+The database (PostgreSQL 16) is introduced in stage 2 of the [plan](docs/PLAN.md).
+
