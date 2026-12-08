@@ -33,7 +33,7 @@ export function DocumentList({ documents }: Props) {
                 <a href={documentFileUrl(doc.projectId, doc.id)} target="_blank" rel="noreferrer" className="doc-pdf-link">
                   PDF
                 </a>
-                {doc.reference !== null && doc.reference !== '' && (
+                {typeof doc.reference === 'string' && doc.reference !== '' && (
                   <p className="doc-ref">
                     <span className="muted">No.</span> {doc.reference}
                   </p>
