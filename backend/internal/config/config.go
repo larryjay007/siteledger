@@ -26,6 +26,8 @@ type Config struct {
 	// StorageDir is the folder uploaded files are kept in. It must not be inside any
 	// folder that a web server publishes.
 	StorageDir string
+	// PdftotextPath is the program that reads text out of PDFs. The default finds it on PATH.
+	PdftotextPath string
 }
 
 // Load reads the settings, using ".env" in the current directory if it exists.
@@ -37,9 +39,10 @@ func Load() Config {
 func loadFrom(path string) Config {
 	loadDotEnvFile(path)
 	return Config{
-		Port:        getenv("PORT", "8080"),
-		DatabaseURL: getenv("DATABASE_URL", ""),
-		StorageDir:  getenv("STORAGE_DIR", "storage"),
+		Port:          getenv("PORT", "8080"),
+		DatabaseURL:   getenv("DATABASE_URL", ""),
+		StorageDir:    getenv("STORAGE_DIR", "storage"),
+		PdftotextPath: getenv("PDFTOTEXT_PATH", "pdftotext"),
 	}
 }
 

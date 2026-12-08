@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"siteledger/internal/pdftext"
 	"siteledger/internal/storage"
 	"siteledger/internal/store"
 )
@@ -32,7 +33,9 @@ type Deps struct {
 	Projects  ProjectStore
 	Documents DocumentStore
 	Files     storage.Storage
-	Database  Pinger
+	// Text reads the text of uploaded PDFs. When nil, uploads are stored but not read.
+	Text     pdftext.Extractor
+	Database Pinger
 }
 
 type handlers struct {
@@ -60,6 +63,7 @@ func NewRouter(deps Deps) http.Handler {
 			mux.HandleFunc("GET /api/projects/{id}/documents", h.listDocuments)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}", h.getDocument)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/file", h.downloadDocument)
+			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/pages", h.listPages)
 		}
 	}
 	return mux

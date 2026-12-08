@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"siteledger/internal/pdftext"
 	"siteledger/internal/storage"
 	"siteledger/internal/store"
 )
@@ -35,6 +36,9 @@ type DocumentStore interface {
 	AddDocument(ctx context.Context, n store.NewDocument) (store.Document, error)
 	ListDocuments(ctx context.Context, projectID string) ([]store.Document, error)
 	GetDocument(ctx context.Context, projectID, id string) (store.Document, error)
+	SaveDocumentText(ctx context.Context, id string, pages []string) (store.Document, error)
+	MarkDocumentFailed(ctx context.Context, id, message string) (store.Document, error)
+	ListPages(ctx context.Context, projectID, documentID string) ([]store.Page, error)
 }
 
 // uploadDocument accepts one PDF per request, as a multipart form with a field "file".
@@ -126,8 +130,81 @@ func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "recording an upload", err)
 		return
 	}
+	doc = h.readText(r.Context(), doc)
 	w.Header().Set("Location", "/api/projects/"+projectID+"/documents/"+doc.ID)
 	writeJSON(w, http.StatusCreated, doc)
+}
+
+// What a person is told when a file cannot be read. They say what to do next.
+const (
+	msgUnreadable = "This PDF could not be opened. It may be damaged or password protected."
+	msgNoText     = "This PDF has no text that can be read. It may be a scan or a photo. Scanned documents are not supported yet."
+	msgTryAgain   = "We could not read this file just now. Try uploading it again."
+)
+
+// readText reads the text of every page of a stored document and saves it.
+//
+// The upload has already succeeded by now: the file is stored and recorded. If reading fails,
+// the document is kept and marked "failed" with a reason a person can act on, instead of the
+// whole upload being refused, so the original is never lost. The returned document reflects
+// whatever happened.
+func (h *handlers) readText(ctx context.Context, doc store.Document) store.Document {
+	if h.deps.Text == nil {
+		return doc
+	}
+	file, err := h.deps.Files.Open(ctx, doc.StoredName)
+	if err != nil {
+		log.Printf("opening %s to read its text: %v", doc.ID, err)
+		return h.markFailed(ctx, doc, msgTryAgain)
+	}
+	defer file.Close()
+
+	pages, err := h.deps.Text.Pages(ctx, file)
+	switch {
+	case errors.Is(err, pdftext.ErrUnreadable):
+		return h.markFailed(ctx, doc, msgUnreadable)
+	case errors.Is(err, pdftext.ErrNoText):
+		return h.markFailed(ctx, doc, msgNoText)
+	case err != nil:
+		// A problem on our side (for example the reading program is missing), not the file's.
+		log.Printf("reading the text of %s: %v", doc.ID, err)
+		return h.markFailed(ctx, doc, msgTryAgain)
+	}
+
+	saved, err := h.deps.Documents.SaveDocumentText(ctx, doc.ID, pages)
+	if err != nil {
+		log.Printf("saving the text of %s: %v", doc.ID, err)
+		return h.markFailed(ctx, doc, msgTryAgain)
+	}
+	return saved
+}
+
+func (h *handlers) markFailed(ctx context.Context, doc store.Document, message string) store.Document {
+	failed, err := h.deps.Documents.MarkDocumentFailed(ctx, doc.ID, message)
+	if err != nil {
+		log.Printf("marking %s as failed: %v", doc.ID, err)
+		return doc
+	}
+	return failed
+}
+
+// listPages returns the text read from each page of a document.
+func (h *handlers) listPages(w http.ResponseWriter, r *http.Request) {
+	projectID, docID := r.PathValue("id"), r.PathValue("docId")
+	if _, err := h.deps.Documents.GetDocument(r.Context(), projectID, docID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusNotFound, "That document does not exist.")
+			return
+		}
+		serverError(w, "getting a document to list its pages", err)
+		return
+	}
+	pages, err := h.deps.Documents.ListPages(r.Context(), projectID, docID)
+	if err != nil {
+		serverError(w, "listing pages", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string][]store.Page{"pages": pages})
 }
 
 // findFilePart returns the first part that is a file in the field "file". The second result

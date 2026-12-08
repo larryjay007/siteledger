@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"siteledger/internal/pdftext"
 	"siteledger/internal/storage"
 	"siteledger/internal/store"
 )
@@ -28,6 +30,8 @@ type fakeDocuments struct {
 	addErr  error
 	docs    map[string]store.Document
 	listErr error
+	saveErr error
+	pages   []string
 }
 
 func (f *fakeDocuments) AddDocument(_ context.Context, n store.NewDocument) (store.Document, error) {
@@ -67,6 +71,45 @@ func (f *fakeDocuments) GetDocument(_ context.Context, projectID, id string) (st
 	return d, nil
 }
 
+func (f *fakeDocuments) SaveDocumentText(_ context.Context, id string, pages []string) (store.Document, error) {
+	if f.saveErr != nil {
+		return store.Document{}, f.saveErr
+	}
+	d := f.docs[id]
+	n := len(pages)
+	d.PageCount = &n
+	f.docs[id] = d
+	f.pages = pages
+	return d, nil
+}
+
+func (f *fakeDocuments) MarkDocumentFailed(_ context.Context, id, message string) (store.Document, error) {
+	d := f.docs[id]
+	d.Status, d.StatusMessage = "failed", message
+	f.docs[id] = d
+	return d, nil
+}
+
+func (f *fakeDocuments) ListPages(_ context.Context, _, _ string) ([]store.Page, error) {
+	out := []store.Page{}
+	for i, t := range f.pages {
+		out = append(out, store.Page{PageNumber: i + 1, Text: t})
+	}
+	return out, nil
+}
+
+// fakeText stands in for pdftotext.
+type fakeText struct {
+	pages []string
+	err   error
+	calls int
+}
+
+func (f *fakeText) Pages(context.Context, io.Reader) ([]string, error) {
+	f.calls++
+	return f.pages, f.err
+}
+
 type uploadEnv struct {
 	router http.Handler
 	docs   *fakeDocuments
@@ -87,6 +130,17 @@ func newUploadEnv(t *testing.T) *uploadEnv {
 		docs:   docs,
 		dir:    dir,
 	}
+}
+
+// withText turns on reading with the given fake and returns it.
+func (e *uploadEnv) withText(t *testing.T, text *fakeText) {
+	t.Helper()
+	e.router = NewRouter(Deps{
+		Projects:  &fakeProjects{getValue: store.Project{ID: testProject, Name: "P"}},
+		Documents: e.docs,
+		Files:     mustLocal(t, e.dir),
+		Text:      text,
+	})
 }
 
 func (e *uploadEnv) storedFiles(t *testing.T) []string {
@@ -387,5 +441,82 @@ func TestDocumentRoutesAreAbsentWithoutStorage(t *testing.T) {
 	rec := serve(router, http.MethodGet, "/api/projects/"+testProject+"/documents", "")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404 when storage is not configured", rec.Code)
+	}
+}
+
+func TestUploadReadsTheTextAndRecordsThePageCount(t *testing.T) {
+	env := newUploadEnv(t)
+	env.withText(t, &fakeText{pages: []string{"page one", "page two"}})
+
+	rec := upload(env, "x.pdf", samplePDF(10))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	body := decode(t, rec)
+	if body["pageCount"] != float64(2) || body["status"] != "uploaded" {
+		t.Errorf("response = %v, want pageCount 2 and status uploaded", body)
+	}
+	if len(env.docs.pages) != 2 || env.docs.pages[1] != "page two" {
+		t.Errorf("saved pages = %v", env.docs.pages)
+	}
+}
+
+func TestAnUnreadableFileIsKeptAndMarkedFailedWithAReason(t *testing.T) {
+	cases := map[string]struct {
+		err  error
+		want string
+	}{
+		"damaged or protected": {pdftext.ErrUnreadable, "could not be opened"},
+		"a scan":               {pdftext.ErrNoText, "scan or a photo"},
+		"our own problem":      {errors.New("exec: pdftotext: not found"), "Try uploading it again"},
+	}
+	for label, c := range cases {
+		env := newUploadEnv(t)
+		env.withText(t, &fakeText{err: c.err})
+		rec := upload(env, "x.pdf", samplePDF(10))
+		if rec.Code != http.StatusCreated {
+			t.Errorf("%s: status = %d; the upload itself succeeded, so it must not be refused", label, rec.Code)
+			continue
+		}
+		body := decode(t, rec)
+		if body["status"] != "failed" || !strings.Contains(body["statusMessage"].(string), c.want) {
+			t.Errorf("%s: response = %v", label, body)
+		}
+		if len(env.storedFiles(t)) != 1 || len(env.docs.added) != 1 {
+			t.Errorf("%s: the original must still be kept", label)
+		}
+		if strings.Contains(rec.Body.String(), "exec:") {
+			t.Errorf("%s: an internal error leaked to the caller", label)
+		}
+	}
+}
+
+func TestAFailureToSaveTextMarksTheDocumentFailed(t *testing.T) {
+	env := newUploadEnv(t)
+	env.docs.saveErr = errors.New("db down")
+	env.withText(t, &fakeText{pages: []string{"x"}})
+	body := decode(t, upload(env, "x.pdf", samplePDF(10)))
+	if body["status"] != "failed" {
+		t.Errorf("response = %v, want failed", body)
+	}
+}
+
+func TestListPagesReturnsTheTextInOrder(t *testing.T) {
+	env := newUploadEnv(t)
+	env.withText(t, &fakeText{pages: []string{"first", "second"}})
+	upload(env, "x.pdf", samplePDF(10))
+
+	rec := serve(env.router, http.MethodGet,
+		"/api/projects/"+testProject+"/documents/22222222-2222-2222-2222-222222222222/pages", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, `"pageNumber":1,"text":"first"`) || !strings.Contains(body, `"pageNumber":2,"text":"second"`) {
+		t.Errorf("body = %s", body)
+	}
+	if rec := serve(env.router, http.MethodGet,
+		"/api/projects/"+testProject+"/documents/nope/pages", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("pages of a missing document = %d, want 404", rec.Code)
 	}
 }
