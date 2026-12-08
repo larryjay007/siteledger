@@ -1173,3 +1173,79 @@ a {
   padding: 0.6rem 0;
   font-size: 0.95rem;
 }
+
+/* ---- polish and motion for the working screens ---- */
+.app-header {
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(135deg, #14294a, var(--brand));
+  box-shadow: 0 2px 14px rgba(15, 30, 55, 0.25);
+}
+
+.wordmark {
+  transition: border-color 0.25s, letter-spacing 0.25s;
+}
+
+.wordmark:hover {
+  letter-spacing: 0.04em;
+}
+
+.page-enter {
+  animation: page-in 0.4s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+.card {
+  animation: card-in 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  transition: box-shadow 0.25s;
+}
+
+.card:nth-child(2) { animation-delay: 0.05s; }
+.card:nth-child(3) { animation-delay: 0.1s; }
+.card:nth-child(4) { animation-delay: 0.15s; }
+.card:nth-child(5) { animation-delay: 0.2s; }
+
+.tile {
+  transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+}
+
+.tile:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 20px rgba(28, 34, 48, 0.1);
+  border-color: var(--brand);
+}
+
+.tile--attention {
+  animation: attention-glow 2.8s ease-in-out infinite;
+}
+
+button,
+.btn,
+a.button {
+  transition: transform 0.15s, box-shadow 0.2s, background 0.2s;
+}
+
+button:not(:disabled):active {
+  transform: translateY(1px) scale(0.99);
+}
+
+@keyframes page-in {
+  from { opacity: 0; transform: translateY(10px); }
+}
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(14px); }
+}
+@keyframes attention-glow {
+  50% { box-shadow: 0 0 0 4px rgba(242, 184, 75, 0.35); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-enter,
+  .card,
+  .tile,
+  .tile--attention,
+  .wordmark {
+    animation: none !important;
+    transition: none !important;
+  }
+}
