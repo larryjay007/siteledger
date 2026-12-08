@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { documentFileUrl } from '../api/client'
 import { documentStatusLabel, documentTypeLabel } from '../lib/documentLabels'
 import { formatDate, formatFileSize } from '../lib/format'
@@ -27,8 +28,9 @@ export function DocumentList({ documents }: Props) {
           {documents.map((doc) => (
             <tr key={doc.id}>
               <td>
-                <a href={documentFileUrl(doc.projectId, doc.id)} target="_blank" rel="noreferrer">
-                  {doc.originalFilename}
+                <Link to={`/projects/${doc.projectId}/documents/${doc.id}`}>{doc.originalFilename}</Link>{' '}
+                <a href={documentFileUrl(doc.projectId, doc.id)} target="_blank" rel="noreferrer" className="doc-pdf-link">
+                  PDF
                 </a>
                 {doc.duplicateOf !== null && (
                   <p className="doc-flag">
@@ -39,10 +41,10 @@ export function DocumentList({ documents }: Props) {
               </td>
               <td className={doc.docType === null ? 'muted' : undefined}>{documentTypeLabel(doc.docType)}</td>
               <td>
-              {documentStatusLabel(doc.status)}
-              {doc.status === 'failed' && doc.statusMessage !== '' && <p className="doc-problem">{doc.statusMessage}</p>}
-            </td>
-            <td>{doc.pageCount ?? '–'}</td>
+                {documentStatusLabel(doc.status)}
+                {doc.status === 'failed' && doc.statusMessage !== '' && <p className="doc-problem">{doc.statusMessage}</p>}
+              </td>
+              <td>{doc.pageCount ?? '–'}</td>
               <td>{formatFileSize(doc.sizeBytes)}</td>
               <td>{formatDate(doc.uploadedAt)}</td>
             </tr>
