@@ -180,3 +180,30 @@ func TestSupabaseRefusesUnsafeNamesAndBadSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestSupabaseCheckPassesAndCleansUp(t *testing.T) {
+	s, fake := newSupabaseFake(t, "sb_secret_abc")
+	if err := s.Check(context.Background()); err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if len(fake.objects) != 0 {
+		t.Errorf("the check left %d file(s) behind", len(fake.objects))
+	}
+}
+
+func TestSupabaseCheckSaysWhyWhenTheBucketIsWrong(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"statusCode":"404","error":"Bucket not found","message":"Bucket not found"}`, http.StatusBadRequest)
+	}))
+	defer srv.Close()
+	s, _ := NewSupabase(srv.URL, "docs", "sb_secret_TOPSECRET")
+	err := s.Check(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "Bucket not found") || strings.Contains(err.Error(), "TOPSECRET") {
+		t.Errorf("error = %v", err)
+	}
+	// And a download from a missing bucket must be an error, not "the file is missing".
+	name, _ := NewName("pdf")
+	if _, err := s.Open(context.Background(), name); errors.Is(err, ErrNotFound) || err == nil {
+		t.Errorf("Open on a missing bucket = %v, want a real error", err)
+	}
+}

@@ -133,6 +133,14 @@ func chooseStorage(cfg config.Config) storage.Storage {
 			log.Fatalf("starting: %v", err)
 		}
 		log.Printf("uploaded files are kept in the private Supabase bucket %q", cfg.SupabaseBucket)
+		// Not fatal (the rest of the app still works), but loud: uploads and downloads will fail until it is fixed.
+		checkCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := files.Check(checkCtx); err != nil {
+			log.Printf("WARNING: the file storage check failed, so uploads and downloads will not work: %v. Check SUPABASE_URL, SUPABASE_BUCKET and SUPABASE_SERVICE_KEY (it must be the SECRET key).", err)
+		} else {
+			log.Print("file storage check passed (a test file was stored, read back and deleted)")
+		}
 		return files
 	default:
 		log.Fatalf("starting: STORAGE_BACKEND must be \"local\" or \"supabase\", not %q", cfg.StorageBackend)

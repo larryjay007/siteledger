@@ -96,13 +96,43 @@ func failure(action string, resp *http.Response) error {
 }
 
 // isMissing recognises "no such object". Supabase has answered this both with 404 and with 400
-// carrying a 404 in the body, so both are accepted.
+// carrying a 404 in the body, so both are accepted. A missing BUCKET is a setting mistake, not a
+// missing file, so it is not accepted here: it must show up as an error.
 func isMissing(resp *http.Response, body []byte) bool {
+	lower := bytes.ToLower(body)
+	if bytes.Contains(lower, []byte("bucket")) {
+		return false
+	}
 	if resp.StatusCode == http.StatusNotFound {
 		return true
 	}
 	return resp.StatusCode == http.StatusBadRequest &&
-		(bytes.Contains(body, []byte(`"404"`)) || bytes.Contains(bytes.ToLower(body), []byte("not_found")) || bytes.Contains(bytes.ToLower(body), []byte("not found")))
+		(bytes.Contains(body, []byte(`"404"`)) || bytes.Contains(lower, []byte("not_found")) || bytes.Contains(lower, []byte("not found")))
+}
+
+// Check proves the settings work: it stores a tiny file, reads it back and deletes it. The server runs it
+// at start-up so a wrong URL, bucket or key shows up in the logs at once, with the reason, instead of as
+// "file missing" on a user's screen. The key never appears in the error.
+func (s *Supabase) Check(ctx context.Context) error {
+	name, err := NewName("pdf")
+	if err != nil {
+		return err
+	}
+	probe := []byte("%PDF-1.4 SiteLedger start-up check")
+	if err := s.Put(ctx, name, bytes.NewReader(probe)); err != nil {
+		return fmt.Errorf("cannot store a file: %w", err)
+	}
+	defer s.Delete(context.Background(), name)
+	f, err := s.Open(ctx, name)
+	if err != nil {
+		return fmt.Errorf("stored a file but cannot read it back: %w", err)
+	}
+	defer f.Close()
+	got, err := io.ReadAll(f)
+	if err != nil || !bytes.Equal(got, probe) {
+		return errors.New("the file read back is not what was stored")
+	}
+	return nil
 }
 
 // Put uploads the whole file or nothing: Supabase stores an object only when the upload completes.
