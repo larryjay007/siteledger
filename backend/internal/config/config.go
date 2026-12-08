@@ -23,6 +23,9 @@ type Config struct {
 	// DatabaseURL is the PostgreSQL connection string. It contains the password, so it
 	// must never be logged or sent to a browser.
 	DatabaseURL string
+	// StorageDir is the folder uploaded files are kept in. It must not be inside any
+	// folder that a web server publishes.
+	StorageDir string
 }
 
 // Load reads the settings, using ".env" in the current directory if it exists.
@@ -36,6 +39,7 @@ func loadFrom(path string) Config {
 	return Config{
 		Port:        getenv("PORT", "8080"),
 		DatabaseURL: getenv("DATABASE_URL", ""),
+		StorageDir:  getenv("STORAGE_DIR", "storage"),
 	}
 }
 
