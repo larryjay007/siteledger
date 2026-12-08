@@ -1,0 +1,483 @@
+package reconcile
+
+import (
+	"encoding/json"
+	"math/big"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// ---- fixtures ----
+
+func rat(s string) *big.Rat {
+	r, ok := new(big.Rat).SetString(s)
+	if !ok {
+		panic("bad number in test: " + s)
+	}
+	return r
+}
+
+func day(y int, m time.Month, d int) time.Time { return time.Date(y, m, d, 0, 0, 0, 0, time.UTC) }
+
+// item builds a row; id and excerpt are made up from the description so evidence is traceable.
+func item(desc, unit, qty string) Item {
+	return Item{ID: "row:" + desc + ":" + qty, Description: desc, Unit: unit, Quantity: rat(qty), Page: 1, Excerpt: desc + " " + qty}
+}
+
+func doc(id, typ, ref string, items ...Item) Doc {
+	return Doc{ID: id, Filename: id + ".pdf", Type: typ, Reference: ref, Verified: true, Items: items}
+}
+
+const (
+	po  = "purchase_order"
+	dn  = "delivery_note"
+	grn = "receiving_report"
+	inv = "invoice"
+)
+
+// The scenarios come from the committed manifest, so the reconciler is held to the same
+// answer key the product is demonstrated with.
+type manifest struct {
+	Scenarios []struct {
+		ID        string `json:"id"`
+		Documents []struct {
+			File      string `json:"file"`
+			Type      string `json:"type"`
+			Reference string `json:"reference"`
+			Lines     []struct {
+				Description string  `json:"description"`
+				Quantity    float64 `json:"quantity"`
+				Unit        string  `json:"unit"`
+			} `json:"lines"`
+		} `json:"documents"`
+		Expected struct {
+			Outstanding []struct {
+				Scheduled string `json:"scheduled"`
+			} `json:"outstanding"`
+		} `json:"expected"`
+	} `json:"scenarios"`
+}
+
+// scenario builds one scenario's documents, all verified. Scenario E also gets its two
+// copies of the invoice. The scheduled date of scenario C goes on its delivery note.
+func scenario(t *testing.T, id string) []Doc {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "samples", "manifest.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m manifest
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range m.Scenarios {
+		if sc.ID != id {
+			continue
+		}
+		var docs []Doc
+		for _, d := range sc.Documents {
+			typ := d.Type
+			if typ == "dispatch_note" {
+				typ = dn
+			}
+			x := Doc{ID: id + "/" + d.File, Filename: d.File, Type: typ, Reference: d.Reference, Verified: true}
+			for _, l := range d.Lines {
+				q := new(big.Rat).SetFloat64(l.Quantity)
+				x.Items = append(x.Items, Item{ID: x.ID + ":" + l.Description, Description: l.Description, Unit: l.Unit, Quantity: q, Page: 1, Excerpt: l.Description})
+			}
+			if typ == dn && len(sc.Expected.Outstanding) > 0 {
+				x.Scheduled, _ = time.Parse("2006-01-02", sc.Expected.Outstanding[0].Scheduled)
+			}
+			docs = append(docs, x)
+		}
+		if id == "E" {
+			for _, d := range docs {
+				if d.Type == inv {
+					a, b := d, d
+					a.ID, a.Filename = "E/05-invoice-identical-copy.pdf", "05-invoice-identical-copy.pdf"
+					b.ID, b.Filename = "E/06-invoice-resaved-copy.pdf", "06-invoice-resaved-copy.pdf"
+					docs = append(docs, a, b)
+					break
+				}
+			}
+		}
+		return docs
+	}
+	t.Fatalf("no scenario %s", id)
+	return nil
+}
+
+func run(docs []Doc) Result { return Reconcile("po:TEST", "PO-TEST", docs) }
+
+func kinds(r Result) []string {
+	var k []string
+	for _, f := range r.Findings {
+		k = append(k, f.Kind)
+	}
+	return k
+}
+
+func rowFor(r Result, word string) *Row {
+	for i := range r.Rows {
+		if strings.Contains(strings.ToLower(r.Rows[i].Material), word) {
+			return &r.Rows[i]
+		}
+	}
+	return nil
+}
+
+func eq(a, b *big.Rat) bool { return a != nil && b != nil && a.Cmp(b) == 0 }
+
+// ---- the five scenarios ----
+
+func TestScenarioANormalTransactionHasNothingToReview(t *testing.T) {
+	r := run(scenario(t, "A"))
+	if len(r.Findings) != 0 || len(r.Outstanding) != 0 || len(r.Questions) != 0 {
+		t.Fatalf("a normal transaction produced %+v", r)
+	}
+	rebar := rowFor(r, "reinforcement")
+	if rebar == nil || !eq(rebar.Ordered, rat("100")) || !eq(rebar.Dispatched, rat("100")) || !eq(rebar.Received, rat("100")) || !eq(rebar.Invoiced, rat("100")) {
+		t.Errorf("rebar row = %+v", rebar)
+	}
+	if wire := rowFor(r, "wire"); wire == nil || !eq(wire.Invoiced, rat("4")) || !eq(wire.Received, rat("4")) {
+		t.Errorf("wire row = %+v", wire)
+	}
+}
+
+func TestScenarioBQuantityDifferenceIsOneFindingOfEightLengths(t *testing.T) {
+	r := run(scenario(t, "B"))
+	if len(r.Findings) != 1 {
+		t.Fatalf("got %d findings %v, want exactly 1", len(r.Findings), kinds(r))
+	}
+	f := r.Findings[0]
+	if f.Kind != "quantity_mismatch" || f.Priority != "high" || f.Unit != "lengths" {
+		t.Errorf("finding = %+v", f)
+	}
+	if !eq(f.Expected, rat("92")) || !eq(f.Actual, rat("100")) || !eq(f.Difference, rat("8")) {
+		t.Errorf("expected/actual/difference = %v / %v / %v, want 92 / 100 / 8", f.Expected, f.Actual, f.Difference)
+	}
+	if len(r.Outstanding) != 0 {
+		t.Errorf("the 8 lengths were invoiced, so they are not 'outstanding': %+v", r.Outstanding)
+	}
+	// The evidence names the documents that disagree and the figures they print.
+	ids := map[string]bool{}
+	for _, e := range f.Evidence {
+		ids[e.DocumentID] = true
+		if e.Excerpt == "" || e.Page == 0 {
+			t.Errorf("evidence without its page and text: %+v", e)
+		}
+	}
+	if !ids["B/03-site-receiving-report.pdf"] || !ids["B/04-invoice.pdf"] {
+		t.Errorf("evidence should include the receiving report and the invoice: %v", ids)
+	}
+}
+
+func TestScenarioCPartialDeliveryIsOutstandingNotAShortage(t *testing.T) {
+	r := run(scenario(t, "C"))
+	if len(r.Findings) != 0 {
+		t.Fatalf("a scheduled balance is not a discrepancy, got %v", kinds(r))
+	}
+	if len(r.Outstanding) != 1 {
+		t.Fatalf("outstanding = %+v", r.Outstanding)
+	}
+	o := r.Outstanding[0]
+	if !eq(o.Quantity, rat("40")) || o.Unit != "lengths" || !o.Scheduled.Equal(day(2026, 12, 18)) {
+		t.Errorf("outstanding = %+v, want 40 lengths scheduled for 18 Dec 2026", o)
+	}
+}
+
+func TestScenarioDInvoiceOnceConfirmedReconcilesLikeAnyOther(t *testing.T) {
+	r := run(scenario(t, "D"))
+	if len(r.Findings) != 0 {
+		t.Errorf("findings = %v", kinds(r))
+	}
+	if row := rowFor(r, "reinforcement"); row == nil || !eq(row.Invoiced, rat("100")) {
+		t.Errorf("row = %+v", row)
+	}
+}
+
+func TestScenarioEDuplicateInvoiceIsFlaggedAndCountedOnce(t *testing.T) {
+	r := run(scenario(t, "E"))
+	if len(r.Findings) != 1 || r.Findings[0].Kind != "possible_duplicate" {
+		t.Fatalf("findings = %v, want one possible_duplicate", kinds(r))
+	}
+	f := r.Findings[0]
+	if len(f.Evidence) != 3 {
+		t.Errorf("evidence should name all three copies: %+v", f.Evidence)
+	}
+	if !strings.Contains(f.Summary, "INV-2026-3380") || !strings.Contains(f.Summary, "once") {
+		t.Errorf("summary = %q", f.Summary)
+	}
+	// Counted once: 100 invoiced, not 300, so no quantity difference.
+	if row := rowFor(r, "reinforcement"); row == nil || !eq(row.Invoiced, rat("100")) {
+		t.Errorf("invoiced = %v, want 100 (counted once)", row)
+	}
+}
+
+// ---- the rules ----
+
+func TestOnlyConfirmedDocumentsAreUsed(t *testing.T) {
+	docs := scenario(t, "B")
+	for i := range docs {
+		if docs[i].Type == inv {
+			docs[i].Verified = false // the invoice has not been confirmed by a person
+		}
+	}
+	r := run(docs)
+	// The delivery note (100 dispatched) against the receiving report (92 received) is still a
+	// real difference. What must not appear is anything built from the unconfirmed invoice.
+	for _, f := range r.Findings {
+		for _, e := range f.Evidence {
+			if e.DocumentID == "B/04-invoice.pdf" {
+				t.Errorf("an unconfirmed invoice was used as evidence: %+v", f)
+			}
+		}
+		if strings.Contains(f.Fingerprint, "invoiced-vs-received") {
+			t.Errorf("an unconfirmed invoice produced an invoiced-vs-received finding: %+v", f)
+		}
+	}
+	if len(r.Waiting) != 1 || r.Waiting[0].DocumentID != "B/04-invoice.pdf" {
+		t.Errorf("waiting = %+v, want the invoice listed as awaiting confirmation", r.Waiting)
+	}
+	if row := rowFor(r, "reinforcement"); row == nil || row.Invoiced != nil {
+		t.Errorf("an unconfirmed document contributed to the totals: %+v", row)
+	}
+	// And it is not reported as a missing document: it is there, just not confirmed.
+	for _, f := range r.Findings {
+		if f.Kind == "missing_document" {
+			t.Errorf("a document waiting for confirmation was called missing: %+v", f)
+		}
+	}
+}
+
+func TestSeveralDeliveriesAndReportsAreSummed(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("dn1", dn, "DN-1", item(bar, "lengths", "60")),
+		doc("dn2", dn, "DN-2", item(bar, "lengths", "40")),
+		doc("g1", grn, "G-1", item(bar, "lengths", "60")),
+		doc("g2", grn, "G-2", item(bar, "lengths", "40")),
+		doc("i1", inv, "I-1", item(bar, "lengths", "100")),
+	})
+	row := rowFor(r, "rebar")
+	if row == nil || !eq(row.Ordered, rat("100")) || !eq(row.Dispatched, rat("100")) || !eq(row.Received, rat("100")) || !eq(row.Invoiced, rat("100")) {
+		t.Fatalf("row = %+v", row)
+	}
+	if len(r.Findings) != 0 || len(r.Outstanding) != 0 {
+		t.Errorf("findings %v, outstanding %+v", kinds(r), r.Outstanding)
+	}
+}
+
+func TestArithmeticIsExact(t *testing.T) {
+	// In float64, 0.1 + 0.2 is 0.30000000000000004: a tool that sums with floats would call
+	// 0.3 "different". Exact fractions must not.
+	sand := "washed sand"
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(sand, "tonnes", "0.3")),
+		doc("g1", grn, "G-1", item(sand, "tonnes", "0.1")),
+		doc("g2", grn, "G-2", item(sand, "tonnes", "0.2")),
+		doc("i1", inv, "I-1", item(sand, "tonnes", "0.3")),
+	})
+	if len(r.Findings) != 0 {
+		t.Errorf("0.1 + 0.2 was not treated as 0.3: %+v", r.Findings)
+	}
+	if row := rowFor(r, "sand"); row == nil || !eq(row.Received, rat("3/10")) {
+		t.Errorf("received = %v, want exactly 3/10", row)
+	}
+}
+
+func TestOverDeliveryAndInvoicingLessThanReceivedAreLowPriority(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	over := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item(bar, "lengths", "110")),
+		doc("i", inv, "I-1", item(bar, "lengths", "110")),
+	})
+	if len(over.Findings) != 1 || over.Findings[0].Priority != "low" || !eq(over.Findings[0].Difference, rat("10")) {
+		t.Errorf("over-delivery findings = %+v", over.Findings)
+	}
+	under := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item(bar, "lengths", "100")),
+		doc("i", inv, "I-1", item(bar, "lengths", "90")),
+	})
+	if len(under.Findings) != 1 || under.Findings[0].Priority == "high" || !eq(under.Findings[0].Difference, rat("10")) {
+		t.Errorf("under-invoicing findings = %+v", under.Findings)
+	}
+}
+
+func TestSiteCountedFewerThanDispatchedIsFlaggedEvenIfInvoicedAsReceived(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("dn", dn, "DN-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item(bar, "lengths", "92")),
+		doc("i", inv, "I-1", item(bar, "lengths", "92")),
+	})
+	if len(r.Findings) != 1 || r.Findings[0].Kind != "quantity_mismatch" || !eq(r.Findings[0].Difference, rat("8")) {
+		t.Fatalf("findings = %+v", r.Findings)
+	}
+	if !eq(r.Findings[0].Expected, rat("100")) || !eq(r.Findings[0].Actual, rat("92")) {
+		t.Errorf("expected/actual = %v / %v, want dispatched 100 / received 92", r.Findings[0].Expected, r.Findings[0].Actual)
+	}
+}
+
+func TestAnUnknownScheduleIsUnableToDetermineNotAShortage(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("dn", dn, "DN-1", item(bar, "lengths", "60")),
+		doc("g", grn, "G-1", item(bar, "lengths", "60")),
+		doc("i", inv, "I-1", item(bar, "lengths", "60")),
+	})
+	if len(r.Findings) != 0 {
+		t.Errorf("findings = %v: nothing says 40 are lost", kinds(r))
+	}
+	if len(r.Outstanding) != 1 || !eq(r.Outstanding[0].Quantity, rat("40")) || !r.Outstanding[0].Scheduled.IsZero() {
+		t.Errorf("outstanding = %+v, want 40 with no known date", r.Outstanding)
+	}
+}
+
+func TestMissingDocumentsAreSaidInPlainWords(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	noReceiving := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("i", inv, "I-1", item(bar, "lengths", "100")),
+	})
+	var got string
+	for _, f := range noReceiving.Findings {
+		if f.Kind == "missing_document" {
+			got += f.Summary + " | " + f.Priority + "\n"
+		}
+	}
+	if !strings.Contains(got, "receiving report") || !strings.Contains(got, "medium") {
+		t.Errorf("an invoice with nothing recording the delivery: %q", got)
+	}
+
+	noInvoice := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item(bar, "lengths", "100")),
+	})
+	got = ""
+	for _, f := range noInvoice.Findings {
+		got += f.Kind + ":" + f.Summary + "|" + f.Priority + "\n"
+	}
+	if !strings.Contains(got, "missing_document") || !strings.Contains(got, "invoice") || !strings.Contains(got, "low") {
+		t.Errorf("a delivered purchase with no invoice yet: %q", got)
+	}
+}
+
+func TestUnitsThatCannotBeComparedAreAQuestionNotANumber(t *testing.T) {
+	r := run([]Doc{
+		doc("po", po, "PO-1", item("binding wire 25kg", "rolls", "4")),
+		doc("g", grn, "G-1", item("binding wire 25kg", "kg", "100")),
+		doc("i", inv, "I-1", item("binding wire 25kg", "rolls", "4")),
+	})
+	for _, f := range r.Findings {
+		if f.Kind == "quantity_mismatch" {
+			t.Errorf("rolls were compared with kg: %+v", f)
+		}
+	}
+	if len(r.Questions) == 0 || !strings.Contains(strings.Join(r.Questions, " "), "unit") {
+		t.Errorf("questions = %v, want one about the units", r.Questions)
+	}
+}
+
+func TestAMaterialRowThatCouldBeTwoThingsIsAskedNotGuessed(t *testing.T) {
+	r := run([]Doc{
+		doc("po", po, "PO-1", item("binding wire 25kg", "rolls", "4"), item("binding wire 50kg", "rolls", "2")),
+		doc("i", inv, "I-1", item("binding wire", "rolls", "4")),
+	})
+	if len(r.Questions) == 0 || !strings.Contains(strings.Join(r.Questions, " "), "binding wire") {
+		t.Fatalf("questions = %v, want one about the ambiguous row", r.Questions)
+	}
+	for _, row := range r.Rows {
+		if row.Invoiced != nil {
+			t.Errorf("an ambiguous row was assigned to a material anyway: %+v", row)
+		}
+	}
+}
+
+func TestPriceDifferenceBetweenOrderAndInvoice(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	withPrice := func(q, price string) Item { i := item(bar, "lengths", q); i.UnitPrice = rat(price); return i }
+	r := run([]Doc{
+		doc("po", po, "PO-1", withPrice("100", "9500")),
+		doc("g", grn, "G-1", item(bar, "lengths", "100")),
+		doc("i", inv, "I-1", withPrice("100", "9800")),
+	})
+	if len(r.Findings) != 1 || r.Findings[0].Kind != "price_mismatch" || !eq(r.Findings[0].Difference, rat("300")) ||
+		!eq(r.Findings[0].Expected, rat("9500")) || !eq(r.Findings[0].Actual, rat("9800")) {
+		t.Fatalf("findings = %+v", r.Findings)
+	}
+	same := run([]Doc{
+		doc("po", po, "PO-1", withPrice("100", "9500")),
+		doc("g", grn, "G-1", item(bar, "lengths", "100")),
+		doc("i", inv, "I-1", withPrice("100", "9500.00")),
+	})
+	if len(same.Findings) != 0 {
+		t.Errorf("9500 and 9500.00 are the same price: %+v", same.Findings)
+	}
+	// A price that is not printed is not compared.
+	none := run([]Doc{
+		doc("po", po, "PO-1", withPrice("100", "9500")),
+		doc("g", grn, "G-1", item(bar, "lengths", "100")),
+		doc("i", inv, "I-1", item(bar, "lengths", "100")),
+	})
+	if len(none.Findings) != 0 {
+		t.Errorf("a missing price was compared: %+v", none.Findings)
+	}
+}
+
+func TestWordingNeverAccusesAnyone(t *testing.T) {
+	var all []Result
+	for _, id := range []string{"A", "B", "C", "D", "E"} {
+		all = append(all, run(scenario(t, id)))
+	}
+	for _, r := range all {
+		for _, f := range r.Findings {
+			s := strings.ToLower(f.Summary)
+			for _, bad := range []string{"fraud", "theft", "stole", "steal", "cheat", "lying", "criminal"} {
+				if strings.Contains(s, bad) {
+					t.Errorf("accusatory wording %q in %q", bad, f.Summary)
+				}
+			}
+			if f.Kind == "quantity_mismatch" && !strings.Contains(s, "needs review") {
+				t.Errorf("a difference should say it needs review: %q", f.Summary)
+			}
+		}
+	}
+}
+
+func TestFingerprintsAreStableAndDistinct(t *testing.T) {
+	a, b := run(scenario(t, "B")), run(scenario(t, "B"))
+	if len(a.Findings) != 1 || a.Findings[0].Fingerprint == "" || a.Findings[0].Fingerprint != b.Findings[0].Fingerprint {
+		t.Errorf("fingerprints differ between identical runs: %q vs %q", a.Findings[0].Fingerprint, b.Findings[0].Fingerprint)
+	}
+	e := run(scenario(t, "E"))
+	if e.Findings[0].Fingerprint == a.Findings[0].Fingerprint {
+		t.Error("different findings share a fingerprint")
+	}
+}
+
+func TestMissingQuantityStaysMissing(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	unreadable := Item{ID: "x", Description: bar, Unit: "lengths", Page: 1, Excerpt: bar + " ?"}
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item(bar, "lengths", "100")),
+		doc("i", inv, "I-1", unreadable),
+	})
+	for _, f := range r.Findings {
+		if f.Kind == "quantity_mismatch" {
+			t.Errorf("a quantity that could not be read was treated as zero: %+v", f)
+		}
+	}
+	if len(r.Questions) == 0 {
+		t.Error("an unreadable quantity should be raised as a question")
+	}
+}

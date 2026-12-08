@@ -1,0 +1,535 @@
+// Package reconcile compares what was ordered, dispatched, received and invoiced for ONE
+// purchase, using only ordinary arithmetic on exact fractions.
+//
+// The model never does this and never decides a discrepancy exists. Everything here is
+// plain Go: the same documents always give the same answer, every number is a *big.Rat
+// (exact: 0.1 + 0.2 really is 0.3), and every finding carries the page and text of each
+// figure it was built from, so a person can check it against the paper.
+//
+// The rules, from docs/ARCHITECTURE.md:
+//   - Only documents a person has CONFIRMED are used. Others are listed as waiting.
+//   - Rows are aligned across documents by material (the same notion of "same material" as
+//     matching). A row that could be two things is a question for a person, not a guess.
+//   - Quantities are summed per material across all documents of a kind, so several
+//     deliveries and several receiving reports are handled.
+//   - A shortfall against the order is a shortage only if nothing says more is coming. If a
+//     later delivery is scheduled it is OUTSTANDING; if the schedule is unknown it is
+//     outstanding with no date. Neither is a discrepancy.
+//   - A missing value stays missing. It is never treated as zero.
+//   - Wording never accuses anyone. A difference "needs review".
+package reconcile
+
+import (
+	"fmt"
+	"math/big"
+	"sort"
+	"strings"
+	"time"
+
+	"siteledger/internal/match"
+)
+
+// Document types, as stored.
+const (
+	PurchaseOrder   = "purchase_order"
+	DeliveryNote    = "delivery_note"
+	ReceivingReport = "receiving_report"
+	Invoice         = "invoice"
+)
+
+// Finding kinds (the same names the database design uses).
+const (
+	QuantityMismatch  = "quantity_mismatch"
+	PriceMismatch     = "price_mismatch"
+	MissingDocument   = "missing_document"
+	PossibleDuplicate = "possible_duplicate"
+)
+
+// Item is one material row of a document. Quantity and UnitPrice are nil when the document
+// does not show them (or they could not be read): nil is "not known", never zero.
+type Item struct {
+	ID          string
+	Description string
+	Unit        string
+	Quantity    *big.Rat
+	UnitPrice   *big.Rat
+	Page        int
+	Excerpt     string
+}
+
+// Doc is one document of the purchase.
+type Doc struct {
+	ID        string
+	Filename  string
+	Type      string
+	Reference string
+	Verified  bool      // confirmed by a person; only these are used
+	Scheduled time.Time // a later delivery this document promises; zero if none
+	Items     []Item
+}
+
+// Evidence is one figure a finding was built from, with where to find it on the paper.
+type Evidence struct {
+	DocumentID string
+	Filename   string
+	LineItemID string
+	Page       int
+	Excerpt    string
+	Field      string // "quantity", "unit price", ...
+	Value      string
+}
+
+// Finding is something a person should look at.
+type Finding struct {
+	Kind        string
+	Priority    string // high, medium, low
+	Summary     string // plain words, never an accusation
+	Material    string
+	Unit        string
+	Expected    *big.Rat // what the other side of the comparison shows
+	Actual      *big.Rat
+	Difference  *big.Rat // always positive
+	Fingerprint string   // the same finding gets the same fingerprint on every run
+	Evidence    []Evidence
+}
+
+// Row is one material with its four totals. A nil total means no confirmed document of
+// that kind shows the material.
+type Row struct {
+	Material   string
+	Unit       string
+	Ordered    *big.Rat
+	Dispatched *big.Rat
+	Received   *big.Rat
+	Invoiced   *big.Rat
+	// Comparable is false when the documents use units that cannot be compared.
+	Comparable bool
+}
+
+// Outstanding is a quantity ordered but not yet received, with the delivery promised for it.
+type Outstanding struct {
+	Material  string
+	Unit      string
+	Quantity  *big.Rat
+	Scheduled time.Time // zero when no document says when
+}
+
+// Waiting is a document that is part of the purchase but not confirmed yet.
+type Waiting struct {
+	DocumentID string
+	Filename   string
+	Type       string
+}
+
+// Result is the whole picture of one purchase.
+type Result struct {
+	Key         string
+	Label       string
+	Rows        []Row
+	Findings    []Finding
+	Outstanding []Outstanding
+	Waiting     []Waiting
+	// Questions are things the code could not decide and a person must: a row that could be
+	// two materials, units that cannot be compared, a quantity that could not be read.
+	Questions []string
+}
+
+// Q prints an exact quantity or price without trailing zeros: 92, 0.3, 9500.5.
+func Q(r *big.Rat) string {
+	if r == nil {
+		return ""
+	}
+	if r.IsInt() {
+		return r.Num().String()
+	}
+	return strings.TrimRight(strings.TrimRight(r.FloatString(4), "0"), ".")
+}
+
+// Reconcile works out one purchase. key and label name it (as the matcher does).
+func Reconcile(key, label string, docs []Doc) Result {
+	res := Result{Key: key, Label: label, Rows: []Row{}, Findings: []Finding{}, Outstanding: []Outstanding{}, Waiting: []Waiting{}, Questions: []string{}}
+
+	var verified []Doc
+	waiting := map[string]bool{}
+	for _, d := range docs {
+		if d.Verified {
+			verified = append(verified, d)
+		} else {
+			res.Waiting = append(res.Waiting, Waiting{DocumentID: d.ID, Filename: d.Filename, Type: d.Type})
+			waiting[d.Type] = true
+		}
+	}
+	has := map[string]bool{}
+	for _, d := range verified {
+		has[d.Type] = true
+	}
+
+	counted, dupFindings := dedupeInvoices(key, verified)
+	res.Findings = append(res.Findings, dupFindings...)
+
+	clusters := align(counted, &res)
+	var latestSchedule time.Time
+	for _, d := range counted {
+		if d.Scheduled.After(latestSchedule) {
+			latestSchedule = d.Scheduled
+		}
+	}
+
+	for _, c := range clusters {
+		row, findings, out := compare(key, c, latestSchedule, &res)
+		res.Rows = append(res.Rows, row)
+		res.Findings = append(res.Findings, findings...)
+		if out != nil {
+			res.Outstanding = append(res.Outstanding, *out)
+		}
+	}
+
+	res.Findings = append(res.Findings, missingDocuments(key, counted, has, waiting)...)
+
+	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
+	sort.SliceStable(res.Findings, func(i, j int) bool { return rank[res.Findings[i].Priority] < rank[res.Findings[j].Priority] })
+	return res
+}
+
+// ---- duplicates ----
+
+// dedupeInvoices keeps one copy of each invoice that arrived more than once (same document
+// number) and reports the repeats as a possible duplicate. The copies are never discarded
+// from the record: they are only not counted twice.
+func dedupeInvoices(key string, docs []Doc) (counted []Doc, findings []Finding) {
+	groups := map[string][]Doc{}
+	var order []string
+	seen := map[string]bool{}
+	for _, d := range docs {
+		ref := match.NormRef(d.Reference)
+		if d.Type != Invoice || ref == "" {
+			counted = append(counted, d)
+			continue
+		}
+		groups[ref] = append(groups[ref], d)
+		if !seen[ref] {
+			seen[ref] = true
+			order = append(order, ref)
+			counted = append(counted, d) // the first copy counts
+		}
+	}
+	for _, ref := range order {
+		g := groups[ref]
+		if len(g) < 2 {
+			continue
+		}
+		var names []string
+		var ev []Evidence
+		same := true
+		for _, d := range g {
+			names = append(names, d.Filename)
+			e := Evidence{DocumentID: d.ID, Filename: d.Filename, Page: 1, Excerpt: "Invoice " + d.Reference, Field: "reference", Value: d.Reference}
+			if len(d.Items) > 0 {
+				e.Page, e.Excerpt, e.LineItemID = max(d.Items[0].Page, 1), d.Items[0].Excerpt, d.Items[0].ID
+			}
+			ev = append(ev, e)
+			if !sameQuantities(g[0], d) {
+				same = false
+			}
+		}
+		summary := fmt.Sprintf("Invoice %s arrived %d times (%s). It is counted once. Needs review: confirm these are copies of one invoice.", g[0].Reference, len(g), strings.Join(names, ", "))
+		if !same {
+			summary += " The copies do not show the same quantities."
+		}
+		findings = append(findings, Finding{
+			Kind: PossibleDuplicate, Priority: "medium", Summary: summary,
+			Fingerprint: strings.Join([]string{PossibleDuplicate, key, ref}, "|"), Evidence: ev,
+		})
+	}
+	return counted, findings
+}
+
+func sameQuantities(a, b Doc) bool {
+	if len(a.Items) != len(b.Items) {
+		return false
+	}
+	for i := range a.Items {
+		x, y := a.Items[i].Quantity, b.Items[i].Quantity
+		if (x == nil) != (y == nil) || (x != nil && x.Cmp(y) != 0) {
+			return false
+		}
+	}
+	return true
+}
+
+// ---- aligning rows into materials ----
+
+type member struct {
+	doc  Doc
+	item Item
+}
+
+type cluster struct {
+	rep     string
+	members []member
+}
+
+const ambiguityGap = 0.1
+
+// align puts the material rows of all documents into clusters, one per material. The order's
+// rows are placed first, so the order names the materials. A row that fits two clusters about
+// equally well is left out and raised as a question: guessing would put a quantity under the
+// wrong material.
+func align(docs []Doc, res *Result) []*cluster {
+	ordered := make([]Doc, 0, len(docs))
+	for _, t := range []string{PurchaseOrder, DeliveryNote, ReceivingReport, Invoice} {
+		for _, d := range docs {
+			if d.Type == t {
+				ordered = append(ordered, d)
+			}
+		}
+	}
+	hasOrder := false
+	for _, d := range docs {
+		if d.Type == PurchaseOrder {
+			hasOrder = true
+		}
+	}
+
+	var clusters []*cluster
+	for _, d := range ordered {
+		for _, it := range d.Items {
+			if strings.TrimSpace(it.Description) == "" {
+				res.Questions = append(res.Questions, fmt.Sprintf("A row on %s has no description, so it could not be placed under a material.", d.Filename))
+				continue
+			}
+			best, second := -1, -1
+			var bestSim, secondSim float64
+			for i, c := range clusters {
+				var s float64
+				for _, m := range c.members {
+					s = max(s, match.MaterialSimilarity(it.Description, m.item.Description))
+				}
+				switch {
+				case s > bestSim:
+					second, secondSim = best, bestSim
+					best, bestSim = i, s
+				case s > secondSim:
+					second, secondSim = i, s
+				}
+			}
+			switch {
+			case best >= 0 && bestSim >= match.MaterialThreshold:
+				if second >= 0 && secondSim >= match.MaterialThreshold && bestSim-secondSim < ambiguityGap {
+					res.Questions = append(res.Questions, fmt.Sprintf("Could not tell which material the row %q on %s belongs to: it fits both %q and %q about equally. Its quantity is left out until a person decides.",
+						it.Description, d.Filename, clusters[best].rep, clusters[second].rep))
+					continue
+				}
+				clusters[best].members = append(clusters[best].members, member{d, it})
+			default:
+				if hasOrder && d.Type != PurchaseOrder {
+					res.Questions = append(res.Questions, fmt.Sprintf("%q on %s does not appear on the purchase order.", it.Description, d.Filename))
+				}
+				clusters = append(clusters, &cluster{rep: it.Description, members: []member{{d, it}}})
+			}
+		}
+	}
+	return clusters
+}
+
+// ---- comparing one material ----
+
+func compare(key string, c *cluster, schedule time.Time, res *Result) (Row, []Finding, *Outstanding) {
+	row := Row{Material: c.rep, Comparable: true}
+
+	// One unit for the material; units that cannot be compared stop the comparison.
+	for _, m := range c.members {
+		if strings.TrimSpace(m.item.Unit) == "" {
+			continue
+		}
+		if row.Unit == "" {
+			row.Unit = m.item.Unit
+		} else if !match.SameUnit(row.Unit, m.item.Unit) {
+			row.Comparable = false
+		}
+	}
+	if !row.Comparable {
+		res.Questions = append(res.Questions, fmt.Sprintf("The units for %q differ between documents (%s). Quantities are not compared until a person checks the unit.", c.rep, unitsUsed(c)))
+	}
+
+	// Totals per kind of document. A kind with an unreadable quantity has no total.
+	sums := map[string]*big.Rat{}
+	unknown := map[string]bool{}
+	for _, m := range c.members {
+		if m.item.Quantity == nil {
+			unknown[m.doc.Type] = true
+			res.Questions = append(res.Questions, fmt.Sprintf("The quantity of %q on %s could not be read, so that document is left out of the comparison for this material.", m.item.Description, m.doc.Filename))
+			continue
+		}
+		if sums[m.doc.Type] == nil {
+			sums[m.doc.Type] = new(big.Rat)
+		}
+		sums[m.doc.Type].Add(sums[m.doc.Type], m.item.Quantity)
+	}
+	total := func(t string) *big.Rat {
+		if unknown[t] {
+			return nil
+		}
+		return sums[t]
+	}
+	ord, dis, rec, inv := total(PurchaseOrder), total(DeliveryNote), total(ReceivingReport), total(Invoice)
+	row.Ordered, row.Dispatched, row.Received, row.Invoiced = ord, dis, rec, inv
+
+	if !row.Comparable {
+		return row, nil, nil
+	}
+
+	var findings []Finding
+	add := func(f Finding) {
+		f.Material, f.Unit = c.rep, row.Unit
+		findings = append(findings, f)
+	}
+	fp := func(variant string) string {
+		return strings.Join([]string{QuantityMismatch, key, match.NormRef(c.rep), variant}, "|")
+	}
+	unit := orWord(row.Unit, "units")
+
+	// Quantities are compared in one order and the first difference is the finding, so one
+	// material gives one finding, not three restatements of the same gap.
+	switch {
+	case inv != nil && rec != nil && inv.Cmp(rec) > 0:
+		diff := new(big.Rat).Sub(inv, rec)
+		add(Finding{Kind: QuantityMismatch, Priority: "high", Expected: rec, Actual: inv, Difference: diff, Fingerprint: fp("invoiced-vs-received"),
+			Summary:  fmt.Sprintf("%s %s of %s were invoiced but %s were recorded as received: a difference of %s %s. Needs review.", Q(inv), unit, c.rep, Q(rec), Q(diff), unit),
+			Evidence: evidence(c, "quantity", ReceivingReport, Invoice)})
+	case inv != nil && rec != nil && inv.Cmp(rec) < 0:
+		diff := new(big.Rat).Sub(rec, inv)
+		add(Finding{Kind: QuantityMismatch, Priority: "low", Expected: rec, Actual: inv, Difference: diff, Fingerprint: fp("invoiced-vs-received"),
+			Summary:  fmt.Sprintf("%s %s of %s were recorded as received but only %s were invoiced: a difference of %s %s. The rest may be invoiced later. Needs review.", Q(rec), unit, c.rep, Q(inv), Q(diff), unit),
+			Evidence: evidence(c, "quantity", ReceivingReport, Invoice)})
+	case rec != nil && dis != nil && rec.Cmp(dis) != 0:
+		diff := new(big.Rat).Abs(new(big.Rat).Sub(dis, rec))
+		what := "fewer were recorded as received than the delivery note says were dispatched"
+		if rec.Cmp(dis) > 0 {
+			what = "more were recorded as received than the delivery note says were dispatched"
+		}
+		add(Finding{Kind: QuantityMismatch, Priority: "medium", Expected: dis, Actual: rec, Difference: diff, Fingerprint: fp("received-vs-dispatched"),
+			Summary:  fmt.Sprintf("For %s, %s: %s dispatched, %s received, a difference of %s %s. Needs review.", c.rep, what, Q(dis), Q(rec), Q(diff), unit),
+			Evidence: evidence(c, "quantity", DeliveryNote, ReceivingReport)})
+	case rec != nil && ord != nil && rec.Cmp(ord) > 0:
+		diff := new(big.Rat).Sub(rec, ord)
+		add(Finding{Kind: QuantityMismatch, Priority: "low", Expected: ord, Actual: rec, Difference: diff, Fingerprint: fp("received-vs-ordered"),
+			Summary:  fmt.Sprintf("%s %s of %s were recorded as received but %s were ordered: %s %s more than ordered. Needs review.", Q(rec), unit, c.rep, Q(ord), Q(diff), unit),
+			Evidence: evidence(c, "quantity", PurchaseOrder, ReceivingReport)})
+	}
+
+	// A price printed on both the order and the invoice must agree.
+	if po, in := firstPrice(c, PurchaseOrder), firstPrice(c, Invoice); po != nil && in != nil && po.item.UnitPrice.Cmp(in.item.UnitPrice) != 0 {
+		diff := new(big.Rat).Abs(new(big.Rat).Sub(in.item.UnitPrice, po.item.UnitPrice))
+		prio := "medium"
+		if in.item.UnitPrice.Cmp(po.item.UnitPrice) > 0 {
+			prio = "high"
+		}
+		add(Finding{Kind: PriceMismatch, Priority: prio, Expected: po.item.UnitPrice, Actual: in.item.UnitPrice, Difference: diff,
+			Fingerprint: strings.Join([]string{PriceMismatch, key, match.NormRef(c.rep)}, "|"),
+			Summary:     fmt.Sprintf("%s is invoiced at %s per %s but the purchase order says %s: a difference of %s. Needs review.", c.rep, Q(in.item.UnitPrice), orWord(row.Unit, "unit"), Q(po.item.UnitPrice), Q(diff)),
+			Evidence:    evidenceOf([]member{*po, *in}, "unit price", func(i Item) *big.Rat { return i.UnitPrice })})
+	}
+
+	// What is still to come. If the invoice already claims more than was received, the gap
+	// is the finding above, not something outstanding.
+	var out *Outstanding
+	base := rec
+	if base == nil {
+		base = dis
+	}
+	if ord != nil && base != nil && ord.Cmp(base) > 0 && !(inv != nil && rec != nil && inv.Cmp(rec) > 0) {
+		out = &Outstanding{Material: c.rep, Unit: row.Unit, Quantity: new(big.Rat).Sub(ord, base), Scheduled: schedule}
+	}
+	return row, findings, out
+}
+
+func unitsUsed(c *cluster) string {
+	seen := map[string]bool{}
+	var parts []string
+	for _, m := range c.members {
+		u := strings.TrimSpace(m.item.Unit)
+		if u == "" || seen[u] {
+			continue
+		}
+		seen[u] = true
+		parts = append(parts, fmt.Sprintf("%s on %s", u, m.doc.Filename))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func orWord(s, fallback string) string {
+	if strings.TrimSpace(s) == "" {
+		return fallback
+	}
+	return s
+}
+
+func firstPrice(c *cluster, docType string) *member {
+	for i := range c.members {
+		if c.members[i].doc.Type == docType && c.members[i].item.UnitPrice != nil {
+			return &c.members[i]
+		}
+	}
+	return nil
+}
+
+func evidence(c *cluster, field string, types ...string) []Evidence {
+	var ms []member
+	for _, m := range c.members {
+		for _, t := range types {
+			if m.doc.Type == t {
+				ms = append(ms, m)
+			}
+		}
+	}
+	return evidenceOf(ms, field, func(i Item) *big.Rat { return i.Quantity })
+}
+
+func evidenceOf(ms []member, field string, value func(Item) *big.Rat) []Evidence {
+	var out []Evidence
+	for _, m := range ms {
+		v := value(m.item)
+		if v == nil {
+			continue
+		}
+		out = append(out, Evidence{DocumentID: m.doc.ID, Filename: m.doc.Filename, LineItemID: m.item.ID,
+			Page: max(m.item.Page, 1), Excerpt: m.item.Excerpt, Field: field, Value: Q(v)})
+	}
+	return out
+}
+
+// ---- missing documents ----
+
+// missingDocuments reports a kind of document the purchase has none of. A document that is
+// there but not yet confirmed is waiting, not missing.
+func missingDocuments(key string, docs []Doc, has, waiting map[string]bool) []Finding {
+	fp := func(kind string) string { return strings.Join([]string{MissingDocument, key, kind}, "|") }
+	var out []Finding
+	var anInvoice *Doc
+	for i := range docs {
+		if docs[i].Type == Invoice {
+			anInvoice = &docs[i]
+			break
+		}
+	}
+	evOf := func(d *Doc) []Evidence {
+		if d == nil {
+			return nil
+		}
+		return []Evidence{{DocumentID: d.ID, Filename: d.Filename, Page: 1, Excerpt: "Invoice " + d.Reference, Field: "reference", Value: d.Reference}}
+	}
+	if has[Invoice] && !has[ReceivingReport] && !waiting[ReceivingReport] {
+		out = append(out, Finding{Kind: MissingDocument, Priority: "medium", Fingerprint: fp(ReceivingReport), Evidence: evOf(anInvoice),
+			Summary: "There is an invoice but no receiving report recording that the goods arrived. Needs review."})
+	}
+	if has[Invoice] && !has[PurchaseOrder] && !waiting[PurchaseOrder] {
+		out = append(out, Finding{Kind: MissingDocument, Priority: "medium", Fingerprint: fp(PurchaseOrder), Evidence: evOf(anInvoice),
+			Summary: "There is an invoice but no purchase order for it. Needs review."})
+	}
+	if !has[Invoice] && !waiting[Invoice] && (has[ReceivingReport] || has[DeliveryNote]) {
+		out = append(out, Finding{Kind: MissingDocument, Priority: "low", Fingerprint: fp(Invoice),
+			Summary: "The goods have been delivered but no invoice has arrived for them yet."})
+	}
+	return out
+}
