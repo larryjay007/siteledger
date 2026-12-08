@@ -1,4 +1,4 @@
-import type { Health, NewProject, Project, ProjectList } from '../types/api'
+import type { DocumentList, DocumentRecord, Health, NewProject, Project, ProjectList } from '../types/api'
 
 const UNREACHABLE = 'Cannot reach the server. Check that it is running.'
 
@@ -40,6 +40,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T
 }
 
+/** The message to show for anything that went wrong. */
+export function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong.'
+}
+
 /** Reads the API's {"error": "..."} message, or falls back to a generic one. */
 async function errorMessage(response: Response): Promise<string> {
   try {
@@ -71,5 +76,60 @@ export function createProject(input: NewProject): Promise<Project> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
+  })
+}
+
+export async function listDocuments(projectId: string): Promise<DocumentRecord[]> {
+  const list = await request<DocumentList>(`/api/projects/${encodeURIComponent(projectId)}/documents`)
+  return list.documents
+}
+
+/** Where the original PDF can be opened. */
+export function documentFileUrl(projectId: string, documentId: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(documentId)}/file`
+}
+
+/**
+ * Uploads one PDF and reports progress as a number from 0 to 1.
+ *
+ * This uses XMLHttpRequest rather than fetch because fetch cannot report how much of an
+ * upload has been sent, and a progress bar matters when a scan takes a while on a slow
+ * connection.
+ */
+export function uploadDocument(
+  projectId: string,
+  file: File,
+  onProgress: (fraction: number) => void,
+): Promise<DocumentRecord> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', `/api/projects/${encodeURIComponent(projectId)}/documents`)
+    xhr.responseType = 'json'
+
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total)
+    }
+    xhr.onerror = () => reject(new ApiError(UNREACHABLE, 0))
+    xhr.onabort = () => reject(new ApiError('The upload was cancelled.', 0))
+    xhr.onload = () => {
+      const body: unknown = xhr.response
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(body as DocumentRecord)
+        return
+      }
+      if (xhr.status === 502 || xhr.status === 503 || xhr.status === 504) {
+        reject(new ApiError(UNREACHABLE, xhr.status))
+        return
+      }
+      const message =
+        typeof body === 'object' && body !== null && 'error' in body && typeof body.error === 'string'
+          ? body.error
+          : `The server answered with an error (${xhr.status}).`
+      reject(new ApiError(message, xhr.status))
+    }
+
+    const form = new FormData()
+    form.append('file', file)
+    xhr.send(form)
   })
 }

@@ -25,3 +25,31 @@ export interface NewProject {
   name: string
   description: string
 }
+
+export type DocumentStatus = 'uploaded' | 'processing' | 'ready_for_review' | 'verified' | 'failed'
+
+export type DocumentType = 'purchase_order' | 'delivery_note' | 'receiving_report' | 'invoice' | 'unknown'
+
+/**
+ * One uploaded file. Fields later stages fill in are null until then: null means "not known
+ * yet", never a guess.
+ */
+export interface DocumentRecord {
+  id: string
+  projectId: string
+  originalFilename: string
+  sha256: string
+  sizeBytes: number
+  mimeType: string
+  pageCount: number | null
+  docType: DocumentType | null
+  status: DocumentStatus
+  statusMessage: string
+  /** The id of an earlier identical file in the same project, if there is one. */
+  duplicateOf: string | null
+  uploadedAt: string
+}
+
+export interface DocumentList {
+  documents: DocumentRecord[]
+}
