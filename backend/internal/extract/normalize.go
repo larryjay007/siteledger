@@ -88,3 +88,39 @@ func parseDate(s string) (string, bool) {
 	}
 	return "", false
 }
+
+// NormalizeNumber checks a quantity or amount typed or read as text and returns it as an
+// exact decimal with four places ("9500.0000"). It is what a person's edit goes through, so
+// a typed value is held to the same rules as one read from a document.
+func NormalizeNumber(raw string) (string, error) {
+	r, err := parseDecimal(raw)
+	if err != nil {
+		return "", errNotANumber
+	}
+	s, ok := decimalString(r)
+	if !ok {
+		return "", errors.New("too many decimal places")
+	}
+	return s, nil
+}
+
+// NormalizeField returns the computable form of a header value: an ISO date for date fields,
+// an exact decimal for the total, and "" for text fields. ok is false when the value is a
+// kind that must be understood (a date or an amount) but is not.
+func NormalizeField(name, value string) (normalized string, ok bool) {
+	switch name {
+	case "document_date", "scheduled_delivery_date":
+		iso, ok := parseDate(value)
+		return iso, ok
+	case "total_amount":
+		s, err := NormalizeNumber(value)
+		return s, err == nil
+	}
+	return "", true
+}
+
+// IsFieldName reports whether name is one of the header fields that can be stored.
+func IsFieldName(name string) bool { return isFieldName(name) }
+
+// IsDocType reports whether t is a document type that can be stored.
+func IsDocType(t string) bool { return docTypes[t] }

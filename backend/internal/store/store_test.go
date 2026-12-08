@@ -562,3 +562,174 @@ func TestSetDocumentStatusAndListByStatus(t *testing.T) {
 		t.Errorf("a malformed id: %v, want ErrNotFound", err)
 	}
 }
+
+func TestACorrectionKeepsTheModelsOriginal(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "c0c0111111111111.pdf", strings.Repeat("c", 64)))
+	s.SaveExtraction(ctx, d.ID, sampleExtraction())
+
+	// Correct a value the model read.
+	if err := s.SetField(ctx, p.ID, d.ID, "reference", "INV-2026-3352", ""); err != nil {
+		t.Fatal(err)
+	}
+	// Add a value the model had not found.
+	if err := s.SetField(ctx, p.ID, d.ID, "supplier_name", "Okafor Steel Ltd", ""); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ := s.GetExtraction(ctx, p.ID, d.ID)
+	byName := map[string]Field{}
+	for _, f := range ex.Fields {
+		byName[f.Name] = f
+	}
+	ref := byName["reference"]
+	if ref.Value != "INV-2026-3352" || ref.Source != "user_corrected" || ref.OriginalValue == nil || *ref.OriginalValue != "INV-2026-3351" {
+		t.Errorf("a corrected field must keep the model's value: %+v", ref)
+	}
+	if ref.SourcePage == nil || ref.SourceExcerpt == "" {
+		t.Errorf("a correction must not lose where the model found the value: %+v", ref)
+	}
+	sup := byName["supplier_name"]
+	if sup.Source != "manual" || sup.OriginalValue != nil {
+		t.Errorf("a value typed in from nothing is manual and has no original: %+v", sup)
+	}
+
+	// Correct a row.
+	itemID := ex.Items[0].ID
+	if err := s.UpdateLineItem(ctx, p.ID, d.ID, itemID, LineItemEdit{
+		Description: "12mm reinforcement bar, 12m", Unit: "lengths", Quantity: "92.0000", RawQuantity: "92",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ = s.GetExtraction(ctx, p.ID, d.ID)
+	row := ex.Items[0]
+	if row.Source != "user_corrected" || row.Quantity == nil || *row.Quantity != "92.0000" || row.UnitPrice != nil {
+		t.Errorf("corrected row = %+v", row)
+	}
+	var original map[string]any
+	json.Unmarshal(row.Original, &original)
+	if original["quantity"] != "100.0000" {
+		t.Errorf("the model's reading of the row was lost: %s", row.Original)
+	}
+
+	// A typed-in row, then removing a row.
+	if err := s.AddLineItem(ctx, p.ID, d.ID, LineItemEdit{Description: "Cement 50kg", Quantity: "10.0000", RawQuantity: "10"}); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ = s.GetExtraction(ctx, p.ID, d.ID)
+	if len(ex.Items) != 3 || ex.Items[2].LineNumber != 3 || ex.Items[2].Source != "manual" || ex.Items[2].Original != nil {
+		t.Errorf("rows after adding = %+v", ex.Items)
+	}
+	if err := s.DeleteLineItem(ctx, p.ID, d.ID, ex.Items[1].ID); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ = s.GetExtraction(ctx, p.ID, d.ID)
+	if len(ex.Items) != 2 {
+		t.Errorf("rows after deleting = %d, want 2", len(ex.Items))
+	}
+
+	// Clearing a field.
+	if err := s.ClearField(ctx, p.ID, d.ID, "supplier_name"); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ = s.GetExtraction(ctx, p.ID, d.ID)
+	if len(ex.Fields) != 2 {
+		t.Errorf("fields after clearing = %d, want 2", len(ex.Fields))
+	}
+}
+
+func TestVerifyAndReopen(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "d0d0111111111111.pdf", strings.Repeat("d", 64)))
+
+	// A document with no type cannot be confirmed.
+	if _, err := s.VerifyDocument(ctx, p.ID, d.ID); !errors.Is(err, ErrNeedsType) {
+		t.Errorf("err = %v, want ErrNeedsType", err)
+	}
+	s.SaveExtraction(ctx, d.ID, sampleExtraction())
+	got, err := s.VerifyDocument(ctx, p.ID, d.ID)
+	if err != nil || got.Status != "verified" {
+		t.Fatalf("VerifyDocument = %+v, %v", got, err)
+	}
+	ex, _ := s.GetExtraction(ctx, p.ID, d.ID)
+	for _, f := range ex.Fields {
+		if !f.Verified {
+			t.Errorf("field %s not verified", f.Name)
+		}
+	}
+	for _, it := range ex.Items {
+		if !it.Verified {
+			t.Errorf("row %d not verified", it.LineNumber)
+		}
+	}
+
+	// Any change reopens it, so "verified" always matches what a person last saw.
+	if err := s.SetField(ctx, p.ID, d.ID, "reference", "INV-X", ""); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := s.GetDocument(ctx, p.ID, d.ID)
+	if after.Status != "ready_for_review" {
+		t.Errorf("status = %s after an edit, want ready_for_review", after.Status)
+	}
+
+	// Choosing a type is recorded as the person's.
+	if err := s.SetDocumentType(ctx, p.ID, d.ID, "delivery_note"); err != nil {
+		t.Fatal(err)
+	}
+	after, _ = s.GetDocument(ctx, p.ID, d.ID)
+	if after.DocType == nil || *after.DocType != "delivery_note" {
+		t.Errorf("type = %v", after.DocType)
+	}
+	var source string
+	pool.QueryRow(ctx, "SELECT doc_type_source FROM documents WHERE id = $1::uuid", d.ID).Scan(&source)
+	if source != "user" {
+		t.Errorf("doc_type_source = %q, want user", source)
+	}
+
+	// 'unknown' is not confirmable.
+	s.SetDocumentType(ctx, p.ID, d.ID, "unknown")
+	if _, err := s.VerifyDocument(ctx, p.ID, d.ID); !errors.Is(err, ErrNeedsType) {
+		t.Errorf("a type of unknown must not be confirmable: %v", err)
+	}
+}
+
+func TestReviewChangesAreScopedToTheProject(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	a, _ := s.CreateProject(ctx, "A", "")
+	b, _ := s.CreateProject(ctx, "B", "")
+	d, _ := s.AddDocument(ctx, newDoc(a.ID, "e0e0111111111111.pdf", strings.Repeat("e", 64)))
+	s.SaveExtraction(ctx, d.ID, sampleExtraction())
+	ex, _ := s.GetExtraction(ctx, a.ID, d.ID)
+
+	if err := s.SetField(ctx, b.ID, d.ID, "reference", "HACK", ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetField through another project: %v", err)
+	}
+	if err := s.UpdateLineItem(ctx, b.ID, d.ID, ex.Items[0].ID, LineItemEdit{Description: "HACK"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("UpdateLineItem through another project: %v", err)
+	}
+	if err := s.DeleteLineItem(ctx, b.ID, d.ID, ex.Items[0].ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("DeleteLineItem through another project: %v", err)
+	}
+	if _, err := s.VerifyDocument(ctx, b.ID, d.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("VerifyDocument through another project: %v", err)
+	}
+	// A row id from another document cannot be changed through this one.
+	other, _ := s.AddDocument(ctx, newDoc(a.ID, "e1e1111111111111.pdf", strings.Repeat("f", 64)))
+	if err := s.UpdateLineItem(ctx, a.ID, other.ID, ex.Items[0].ID, LineItemEdit{Description: "HACK"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a row of document 1 changed through document 2: %v", err)
+	}
+	after, _ := s.GetExtraction(ctx, a.ID, d.ID)
+	if after.Items[0].Description == "HACK" || after.Fields[0].Value == "HACK" {
+		t.Error("a scoped change still modified data")
+	}
+	if err := s.SetField(ctx, a.ID, "not-a-uuid", "reference", "x", ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a malformed document id: %v", err)
+	}
+}
