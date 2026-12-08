@@ -35,7 +35,8 @@ func main() {
 	defer stop()
 
 	// Only the error is logged, never cfg.DatabaseURL: it contains the password.
-	pool, err := store.Connect(ctx, cfg.DatabaseURL)
+	// On a hosted platform the database can still be waking up, so a few early failures are retried.
+	pool, err := store.ConnectWithRetry(ctx, cfg.DatabaseURL, 6, 5*time.Second, log.Printf)
 	if err != nil {
 		log.Fatalf("starting: %v", err)
 	}
@@ -53,10 +54,7 @@ func main() {
 		log.Printf("WARNING: %q was not found, so uploaded PDFs cannot be read. Install Xpdf or Poppler, or set PDFTOTEXT_PATH.", cfg.PdftotextPath)
 	}
 
-	files, err := storage.NewLocal(cfg.StorageDir)
-	if err != nil {
-		log.Fatalf("starting: %v", err)
-	}
+	files := chooseStorage(cfg)
 
 	// The model reads documents in the background, one at a time. Without a key the feature
 	// is simply off: documents are stored and their text read, nothing more.
@@ -86,7 +84,7 @@ func main() {
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Text: &pdftext.Pdftotext{Binary: cfg.PdftotextPath}, Jobs: jobs, Matches: db,
-			Discrepancies: db, Database: db, Web: web}),
+			Discrepancies: db, Database: db, Web: web, AllowedOrigins: cfg.AllowedOrigins}),
 		// Without a limit, a client that opens a connection and never finishes sending
 		// its headers holds that connection forever. Always set these.
 		ReadHeaderTimeout: 5 * time.Second,
@@ -115,5 +113,29 @@ func main() {
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			log.Printf("graceful shutdown failed: %v", err)
 		}
+	}
+}
+
+// chooseStorage opens the file storage named by STORAGE_BACKEND. A wrong or incomplete setting stops the
+// server at startup: a host whose disk is wiped on every restart must never quietly keep files there.
+func chooseStorage(cfg config.Config) storage.Storage {
+	switch cfg.StorageBackend {
+	case "local":
+		files, err := storage.NewLocal(cfg.StorageDir)
+		if err != nil {
+			log.Fatalf("starting: %v", err)
+		}
+		log.Printf("uploaded files are kept in the folder %s", cfg.StorageDir)
+		return files
+	case "supabase":
+		files, err := storage.NewSupabase(cfg.SupabaseURL, cfg.SupabaseBucket, cfg.SupabaseServiceKey)
+		if err != nil {
+			log.Fatalf("starting: %v", err)
+		}
+		log.Printf("uploaded files are kept in the private Supabase bucket %q", cfg.SupabaseBucket)
+		return files
+	default:
+		log.Fatalf("starting: STORAGE_BACKEND must be \"local\" or \"supabase\", not %q", cfg.StorageBackend)
+		return nil
 	}
 }
