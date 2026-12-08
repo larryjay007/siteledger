@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getProject, listDocuments } from '../api/client'
+import { ConfirmAll } from '../components/ConfirmAll'
 import { DocumentList } from '../components/DocumentList'
 import { DocumentUpload } from '../components/DocumentUpload'
 import { EmptyState, ErrorBox, Loading } from '../components/LoadState'
@@ -56,6 +57,10 @@ export function ProjectPage() {
               documents={docs.load.data}
               onChanged={() => setGroupingChanges((n) => n + 1)}
             />
+          )}
+
+          {docs.load.kind === 'ready' && (
+            <ConfirmAll projectId={load.data.id} documents={docs.load.data} onDone={docs.reload} />
           )}
 
           {docs.load.kind === 'ready' && docs.load.data.length > 0 && (
