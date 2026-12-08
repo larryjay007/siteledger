@@ -1,0 +1,13 @@
+{
+  "name": "siteledger-samples",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Generates the synthetic procurement documents used to test and demonstrate SiteLedger.",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate.mjs"
+  },
+  "devDependencies": {
+    "pdfkit": "^0.21.0"
+  }
+}
