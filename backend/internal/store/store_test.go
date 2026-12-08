@@ -733,3 +733,96 @@ func TestReviewChangesAreScopedToTheProject(t *testing.T) {
 		t.Errorf("a malformed document id: %v", err)
 	}
 }
+
+func TestMatchDecisions(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	other, _ := s.CreateProject(ctx, "Other", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "ee00111111111111.pdf", strings.Repeat("e", 64)))
+	foreign, _ := s.AddDocument(ctx, newDoc(other.ID, "ee00222222222222.pdf", strings.Repeat("f", 64)))
+
+	byKey := func() map[string]string {
+		list, err := s.ListMatchDecisions(ctx, p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := map[string]string{}
+		for _, x := range list {
+			if x.DocumentID != d.ID {
+				t.Errorf("a decision about another document: %+v", x)
+			}
+			m[x.TransactionKey] = x.Decision
+		}
+		return m
+	}
+
+	if err := s.SaveMatchDecision(ctx, p.ID, d.ID, "po:A", "confirmed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveMatchDecision(ctx, p.ID, d.ID, "po:B", "rejected"); err != nil {
+		t.Fatal(err)
+	}
+	if got := byKey(); got["po:A"] != "confirmed" || got["po:B"] != "rejected" || len(got) != 2 {
+		t.Fatalf("decisions = %v", got)
+	}
+
+	// Confirming elsewhere withdraws the earlier confirmation: a document is in one purchase.
+	if err := s.SaveMatchDecision(ctx, p.ID, d.ID, "po:C", "confirmed"); err != nil {
+		t.Fatal(err)
+	}
+	if got := byKey(); got["po:C"] != "confirmed" || got["po:A"] != "" || got["po:B"] != "rejected" {
+		t.Errorf("after confirming C: %v", got)
+	}
+
+	// A new answer about the same pair replaces the old one, with no duplicate row.
+	if err := s.SaveMatchDecision(ctx, p.ID, d.ID, "po:B", "confirmed"); err != nil {
+		t.Fatal(err)
+	}
+	if got := byKey(); got["po:B"] != "confirmed" || got["po:C"] != "" || len(got) != 1 {
+		t.Errorf("after changing B to confirmed: %v", got)
+	}
+	if err := s.SaveMatchDecision(ctx, p.ID, d.ID, "po:B", "rejected"); err != nil {
+		t.Fatal(err)
+	}
+	if got := byKey(); got["po:B"] != "rejected" || len(got) != 1 {
+		t.Errorf("after changing B to rejected: %v", got)
+	}
+
+	// Scoped to the project, and a bad id is "not found", not a crash.
+	for name, err := range map[string]error{
+		"another project's document": s.SaveMatchDecision(ctx, p.ID, foreign.ID, "po:A", "confirmed"),
+		"malformed document id":      s.SaveMatchDecision(ctx, p.ID, "nope", "po:A", "confirmed"),
+		"malformed project id":       s.SaveMatchDecision(ctx, "nope", d.ID, "po:A", "confirmed"),
+	} {
+		if !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: err = %v, want ErrNotFound", name, err)
+		}
+	}
+	if left, _ := s.ListMatchDecisions(ctx, other.ID); len(left) != 0 {
+		t.Errorf("a refused decision left rows behind: %v", left)
+	}
+
+	// The database refuses what the API should already have caught.
+	if err := s.SaveMatchDecision(ctx, p.ID, d.ID, "", "confirmed"); err == nil {
+		t.Error("an empty key was accepted")
+	}
+	if err := s.SaveMatchDecision(ctx, p.ID, d.ID, "po:Z", "maybe"); err == nil {
+		t.Error("an unknown decision was accepted")
+	}
+
+	// Taking a decision back.
+	if err := s.DeleteMatchDecision(ctx, p.ID, d.ID, "po:B"); err != nil {
+		t.Fatal(err)
+	}
+	if got := byKey(); len(got) != 0 {
+		t.Errorf("after delete: %v", got)
+	}
+	if err := s.DeleteMatchDecision(ctx, p.ID, d.ID, "po:B"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("deleting twice: err = %v, want ErrNotFound", err)
+	}
+	if list, err := s.ListMatchDecisions(ctx, "nope"); err != nil || len(list) != 0 {
+		t.Errorf("malformed project id listing = %v, %v; want empty and no error", list, err)
+	}
+}
