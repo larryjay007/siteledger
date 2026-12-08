@@ -12,6 +12,7 @@ import type {
   NewProject,
   PageText,
   Project,
+  PurchaseReconciliation,
   Reconciliation,
   ProjectList,
 } from '../types/api'
@@ -283,4 +284,23 @@ export function addDiscrepancyNote(projectId: string, id: string, note: string):
 /** Counts for the project, worked out from the stored records each time. */
 export function getDashboard(projectId: string): Promise<Dashboard> {
   return request<Dashboard>(`/api/projects/${encodeURIComponent(projectId)}/dashboard`)
+}
+
+/** The four quantities of the front page's "try it". An empty string means "no such document". */
+export interface PlaygroundInput {
+  ordered: string
+  dispatched: string
+  received: string
+  invoiced: string
+  /** Date (YYYY-MM-DD) the dispatch note promises the rest, or empty. */
+  scheduled: string
+}
+
+/** Runs the real reconciliation engine on made-up documents. Nothing is saved. */
+export function getPlayground(input: PlaygroundInput): Promise<PurchaseReconciliation> {
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(input)) {
+    if (value !== '') params.set(key, value)
+  }
+  return request<PurchaseReconciliation>(`/api/playground/reconcile?${params.toString()}`)
 }
