@@ -37,6 +37,9 @@ type findingView struct {
 	Difference  *string        `json:"difference"`
 	Fingerprint string         `json:"fingerprint"`
 	Evidence    []evidenceView `json:"evidence"`
+	// DiscrepancyID and Status identify the saved record a person can act on; empty when findings are not being recorded.
+	DiscrepancyID string `json:"discrepancyId"`
+	Status        string `json:"status"`
 }
 
 type rowView struct {
@@ -193,10 +196,10 @@ func (h *handlers) getReconciliation(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "reading the project for reconciliation", err)
 		return
 	}
-	in, err := h.loadInputs(r.Context(), projectID)
+	view, _, err := h.reconcileAndRecord(r.Context(), projectID)
 	if err != nil {
 		serverError(w, "reconciling", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, buildReconciliation(buildMatches(in.docs, in.ext, in.decisions), in.docs, in.ext))
+	writeJSON(w, http.StatusOK, view)
 }

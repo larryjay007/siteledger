@@ -951,6 +951,15 @@ func TestDiscrepanciesKeepAPersonsStatusWhenTheDataIsReread(t *testing.T) {
 		t.Errorf("after a note: %+v / %+v", d, events[len(events)-1])
 	}
 
+	// Recent activity: newest first, across the project, and never another project's.
+	recent, err := s.ListRecentDiscrepancyEvents(ctx, p.ID, 3)
+	if err != nil || len(recent) != 3 || recent[0].EventType != "note" || recent[0].DiscrepancyID == "" || recent[0].TransactionLabel != "PO-B" {
+		t.Errorf("recent = %+v, %v", recent, err)
+	}
+	if r, _ := s.ListRecentDiscrepancyEvents(ctx, other.ID, 10); len(r) != 0 {
+		t.Errorf("another project sees %d events", len(r))
+	}
+
 	// Refusals.
 	if _, err := s.SetDiscrepancyStatus(ctx, p.ID, id, StatusUnderInvestigation, ""); !errors.Is(err, ErrNoChange) {
 		t.Errorf("same status: %v", err)

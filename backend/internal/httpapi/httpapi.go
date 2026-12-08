@@ -44,8 +44,11 @@ type Deps struct {
 	// Jobs queues a document to be read by the model. When nil, documents are not sent to it.
 	Jobs Jobs
 	// Matches keeps a person's decisions about suggested matches. When nil, matching is off.
-	Matches  MatchStore
-	Database Pinger
+	Matches MatchStore
+	// Discrepancies keeps the reconciler's findings and a person's status for each. When nil,
+	// findings are shown but not recorded.
+	Discrepancies DiscrepancyStore
+	Database      Pinger
 }
 
 type handlers struct {
@@ -89,6 +92,13 @@ func NewRouter(deps Deps) http.Handler {
 				mux.HandleFunc("PUT /api/projects/{id}/matches/decisions", h.decideMatch)
 				mux.HandleFunc("DELETE /api/projects/{id}/matches/decisions", h.undoMatchDecision)
 				mux.HandleFunc("GET /api/projects/{id}/reconciliation", h.getReconciliation)
+				if deps.Discrepancies != nil {
+					mux.HandleFunc("GET /api/projects/{id}/discrepancies", h.listDiscrepancies)
+					mux.HandleFunc("GET /api/projects/{id}/discrepancies/{discId}", h.getDiscrepancy)
+					mux.HandleFunc("PUT /api/projects/{id}/discrepancies/{discId}/status", h.setDiscrepancyStatus)
+					mux.HandleFunc("POST /api/projects/{id}/discrepancies/{discId}/notes", h.addDiscrepancyNote)
+					mux.HandleFunc("GET /api/projects/{id}/dashboard", h.getDashboard)
+				}
 			}
 		}
 	}

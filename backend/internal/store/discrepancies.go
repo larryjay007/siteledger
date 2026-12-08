@@ -367,3 +367,41 @@ func (s *Store) AddDiscrepancyNote(ctx context.Context, projectID, id, note stri
 	}
 	return nil
 }
+
+// RecentEvent is one line of history with enough about its discrepancy to read on its own.
+type RecentEvent struct {
+	DiscrepancyEvent
+	DiscrepancyID    string `json:"discrepancyId"`
+	Summary          string `json:"summary"`
+	TransactionLabel string `json:"transactionLabel"`
+}
+
+// ListRecentDiscrepancyEvents returns the latest history lines across the project, newest first.
+func (s *Store) ListRecentDiscrepancyEvents(ctx context.Context, projectID string, limit int) ([]RecentEvent, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT e.id::text, e.event_type, e.from_status, e.to_status, e.note, e.created_at,
+		        d.id::text, d.summary, d.transaction_label
+		   FROM discrepancy_events e JOIN discrepancies d ON d.id = e.discrepancy_id
+		  WHERE d.project_id = $1::uuid
+		  ORDER BY e.created_at DESC, e.id DESC LIMIT $2`, projectID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("listing recent activity: %w", err)
+	}
+	defer rows.Close()
+	out := []RecentEvent{}
+	for rows.Next() {
+		var e RecentEvent
+		if err := rows.Scan(&e.ID, &e.EventType, &e.FromStatus, &e.ToStatus, &e.Note, &e.CreatedAt,
+			&e.DiscrepancyID, &e.Summary, &e.TransactionLabel); err != nil {
+			return nil, fmt.Errorf("reading an event: %w", err)
+		}
+		out = append(out, e)
+	}
+	if err := rows.Err(); err != nil {
+		if isInvalidText(err) {
+			return []RecentEvent{}, nil
+		}
+		return nil, fmt.Errorf("listing recent activity: %w", err)
+	}
+	return out, nil
+}
