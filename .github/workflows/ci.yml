@@ -93,3 +93,46 @@ jobs:
         run: npm run build
       - name: Lint
         run: npm run lint
+
+  image:
+    name: Docker image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t siteledger .
+      # Runs the image the way a host would: an empty volume, a fresh database, no root at the end.
+      # Everything below uses disposable containers and a throwaway password.
+      - name: Smoke test
+        run: |
+          set -eu
+          docker network create smoke
+          docker run -d --name db --network smoke \
+            -e POSTGRES_USER=siteledger -e POSTGRES_PASSWORD=ci-only-password -e POSTGRES_DB=siteledger postgres:16
+          for i in $(seq 1 30); do docker exec db pg_isready -U siteledger -d siteledger && break; sleep 2; done
+          docker run -d --name app --network smoke -p 8080:8080 -v smoke-data:/data \
+            -e DATABASE_URL=postgres://siteledger:ci-only-password@db:5432/siteledger siteledger
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/api/health && break; sleep 2; done
+          curl -fsS http://localhost:8080/api/health | grep -q '"database":"ok"'
+
+          echo "--- the pages are served, and a reloaded deep link still gets the page"
+          curl -fsS http://localhost:8080/ | grep -q 'id="root"'
+          curl -fsS http://localhost:8080/projects/anything/documents/else | grep -q 'id="root"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/nope)" = 404
+
+          echo "--- the server runs without root, and pdftotext is there"
+          test "$(docker exec app id -u)" != 0
+          docker exec app pdftotext -v
+
+          echo "--- upload a sample PDF: it is stored on the volume and its text is read"
+          project="$(curl -fsS -X POST http://localhost:8080/api/projects -H 'Content-Type: application/json' -d '{"name":"smoke"}' | sed -E 's/.*"id":"([^"]+)".*/\1/')"
+          response="$(curl -fsS -F "file=@samples/pdfs/A-normal/01-purchase-order.pdf;type=application/pdf" "http://localhost:8080/api/projects/$project/documents")"
+          echo "$response"
+          echo "$response" | grep -q '"pageCount":1'
+          docker exec app sh -c 'ls /data/storage | wc -l' | grep -qv '^0$'
+      - name: Show the server log if the smoke test failed
+        if: failure()
+        run: docker logs app || true
