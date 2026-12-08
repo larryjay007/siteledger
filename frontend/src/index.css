@@ -964,3 +964,118 @@ a {
   align-items: flex-start;
   margin: var(--space-3) 0;
 }
+
+/* A person's decision about a finding. */
+.finding--decided {
+  background: var(--surface);
+  border-left-color: var(--ok);
+}
+
+.match-tag--status-explained,
+.match-tag--status-resolved {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.match-tag--status-under_investigation {
+  background: var(--warn-bg);
+  color: var(--ink);
+}
+
+.decision-box {
+  margin-top: var(--space-2);
+  font-size: 0.9rem;
+}
+
+.decision-box summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.decision-box__form {
+  display: grid;
+  gap: var(--space-2);
+  margin: var(--space-2) 0;
+  max-width: 32rem;
+}
+
+.decision-box__note {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.decision-box__note textarea {
+  font: inherit;
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.history {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.history li {
+  padding: var(--space-1) 0;
+  border-top: 1px solid var(--line);
+}
+
+.history__when {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  margin-right: var(--space-1);
+}
+
+/* Dashboard */
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  gap: var(--space-3);
+}
+
+.tile {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+}
+
+.tile--attention {
+  border-color: var(--highlight);
+  background: var(--warn-bg);
+}
+
+.tile__value {
+  margin: 0;
+  font-size: 1.6rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile__label {
+  margin: 0;
+  font-weight: 600;
+}
+
+.tile__hint {
+  margin: var(--space-1) 0 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.activity {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.9rem;
+}
+
+.activity li {
+  padding: var(--space-1) 0;
+  border-top: 1px solid var(--line);
+}
+
+.decision-box__save {
+  justify-self: start;
+}

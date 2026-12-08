@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getProject, listDocuments } from '../api/client'
 import { ConfirmAll } from '../components/ConfirmAll'
+import { DashboardSection } from '../components/DashboardSection'
 import { DocumentList } from '../components/DocumentList'
 import { DocumentUpload } from '../components/DocumentUpload'
 import { EmptyState, ErrorBox, Loading } from '../components/LoadState'
@@ -9,6 +10,7 @@ import { PurchasesSection } from '../components/PurchasesSection'
 import { ReconciliationSection } from '../components/ReconciliationSection'
 import { formatDate } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
+import type { DocumentRecord } from '../types/api'
 
 /** One project's workspace. */
 export function ProjectPage() {
@@ -17,6 +19,8 @@ export function ProjectPage() {
   const docs = useLoad(() => listDocuments(id), [id])
   // Counts decisions about which purchase a document belongs to; the reconciliation reloads on each.
   const [groupingChanges, setGroupingChanges] = useState(0)
+  // Counts a person's status decisions on findings; only the dashboard needs to reload for those.
+  const [statusChanges, setStatusChanges] = useState(0)
 
   return (
     <>
@@ -33,6 +37,10 @@ export function ProjectPage() {
           <h1>{load.data.name}</h1>
           {load.data.description && <p className="lede">{load.data.description}</p>}
           <p className="meta">Created {formatDate(load.data.createdAt)}</p>
+
+          {docs.load.kind === 'ready' && docs.load.data.length > 0 && (
+            <DashboardSection projectId={load.data.id} version={`${documentsSignature(docs.load.data)}#${groupingChanges}#${statusChanges}`} />
+          )}
 
           <section className="card" aria-labelledby="documents-heading">
             <h2 id="documents-heading">Documents</h2>
@@ -66,11 +74,17 @@ export function ProjectPage() {
           {docs.load.kind === 'ready' && docs.load.data.length > 0 && (
             <ReconciliationSection
               projectId={load.data.id}
-              version={`${docs.load.data.map((d) => `${d.id}:${d.status}:${d.docType ?? ''}`).join('|')}#${groupingChanges}`}
+              version={`${documentsSignature(docs.load.data)}#${groupingChanges}`}
+              onStatusChanged={() => setStatusChanges((n) => n + 1)}
             />
           )}
         </>
       )}
     </>
   )
+}
+
+/** Changes when a document is added, finishes being read, is re-typed or confirmed. */
+function documentsSignature(documents: DocumentRecord[]): string {
+  return documents.map((d) => `${d.id}:${d.status}:${d.docType ?? ''}`).join('|')
 }

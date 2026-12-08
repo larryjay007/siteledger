@@ -19,3 +19,11 @@ export function formatDay(day: string): string {
   if (!year || !month || !date) return day
   return dateFormat.format(new Date(year, month - 1, date))
 }
+
+const dateTimeFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+/** "2026-12-08T09:05:00Z" becomes "8 Dec, 10:05" in the reader's time zone. */
+export function formatDateTime(iso: string): string {
+  const date = new Date(iso)
+  return Number.isNaN(date.getTime()) ? '' : dateTimeFormat.format(date)
+}

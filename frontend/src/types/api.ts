@@ -207,6 +207,9 @@ export interface Finding {
   difference: string | null
   fingerprint: string
   evidence: Evidence[]
+  /** The saved record a person can act on; empty when findings are not being recorded. */
+  discrepancyId: string
+  status: DiscrepancyStatus | ''
 }
 
 /** One material's totals across the purchase's confirmed documents; null means "not on any". */
@@ -248,4 +251,44 @@ export interface PurchaseReconciliation {
 
 export interface Reconciliation {
   purchases: PurchaseReconciliation[]
+}
+
+export type DiscrepancyStatus = 'needs_review' | 'under_investigation' | 'explained' | 'resolved' | 'unable_to_determine'
+
+export type EventType = 'detected' | 'status_changed' | 'note' | 'data_changed' | 'no_longer_found' | 'found_again'
+
+/** One line of a discrepancy's history. */
+export interface DiscrepancyEvent {
+  id: string
+  eventType: EventType
+  fromStatus: DiscrepancyStatus | null
+  toStatus: DiscrepancyStatus | null
+  note: string
+  createdAt: string
+}
+
+export interface DiscrepancyDetail {
+  discrepancy: { id: string; status: DiscrepancyStatus; active: boolean; summary: string }
+  events: DiscrepancyEvent[]
+}
+
+export interface RecentEvent extends DiscrepancyEvent {
+  discrepancyId: string
+  summary: string
+  purchaseLabel: string
+}
+
+export interface Dashboard {
+  documents: { total: number; confirmed: number; waiting: number; failed: number }
+  purchases: { total: number; complete: number }
+  discrepancies: {
+    /** Still needing a person: needs review plus under investigation. */
+    open: number
+    byStatus: Record<DiscrepancyStatus, number>
+    openByPriority: { high: number; medium: number; low: number }
+    /** Flagged before, but the current documents no longer produce them. */
+    noLongerFound: number
+  }
+  outstanding: number
+  recent: RecentEvent[]
 }

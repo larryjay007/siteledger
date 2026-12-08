@@ -1,4 +1,7 @@
 import type {
+  Dashboard,
+  DiscrepancyDetail,
+  DiscrepancyStatus,
   DocumentList,
   DocumentRecord,
   DocumentType,
@@ -230,4 +233,28 @@ export function undoMatchDecision(projectId: string, documentId: string, transac
 /** For each purchase: the four totals per material, what needs review, and what is still due. */
 export function getReconciliation(projectId: string): Promise<Reconciliation> {
   return request<Reconciliation>(`/api/projects/${encodeURIComponent(projectId)}/reconciliation`)
+}
+
+function discrepancyPath(projectId: string, id: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/discrepancies/${encodeURIComponent(id)}`
+}
+
+/** One discrepancy with its history, oldest first. */
+export function getDiscrepancy(projectId: string, id: string): Promise<DiscrepancyDetail> {
+  return request<DiscrepancyDetail>(discrepancyPath(projectId, id))
+}
+
+/** Record what a person decided about a discrepancy. The note is optional. */
+export function setDiscrepancyStatus(projectId: string, id: string, status: DiscrepancyStatus, note: string): Promise<DiscrepancyDetail> {
+  return sendJSON<DiscrepancyDetail>('PUT', `${discrepancyPath(projectId, id)}/status`, { status, note })
+}
+
+/** Add a note to a discrepancy's history without changing its status. */
+export function addDiscrepancyNote(projectId: string, id: string, note: string): Promise<DiscrepancyDetail> {
+  return sendJSON<DiscrepancyDetail>('POST', `${discrepancyPath(projectId, id)}/notes`, { note })
+}
+
+/** Counts for the project, worked out from the stored records each time. */
+export function getDashboard(projectId: string): Promise<Dashboard> {
+  return request<Dashboard>(`/api/projects/${encodeURIComponent(projectId)}/dashboard`)
 }

@@ -1,15 +1,20 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { getReconciliation } from '../api/client'
+import { STATUS_LABELS } from '../lib/discrepancyLabels'
 import { documentTypeLabel } from '../lib/documentLabels'
 import { formatDay } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
-import type { DocumentType, Evidence, Finding, PurchaseReconciliation } from '../types/api'
+import type { DiscrepancyStatus, DocumentType, Evidence, Finding, PurchaseReconciliation } from '../types/api'
+import { FindingDecision } from './FindingDecision'
 import { ErrorBox, Loading } from './LoadState'
 
 interface Props {
   projectId: string
   /** Changes whenever the documents or the purchase groupings change, so the figures reload. */
   version: string
+  /** Called after a person's status decision is saved, so the dashboard counts reload. */
+  onStatusChanged: () => void
 }
 
 const PRIORITY_TEXT = { high: 'High priority', medium: 'Medium priority', low: 'Low priority' } as const
@@ -19,7 +24,7 @@ const PRIORITY_TEXT = { high: 'High priority', medium: 'Medium priority', low: '
  * person's attention, and what is still due. Only documents a person has confirmed are counted.
  * Every finding shows the page and the text its numbers were read from.
  */
-export function ReconciliationSection({ projectId, version }: Props) {
+export function ReconciliationSection({ projectId, version, onStatusChanged }: Props) {
   const { load, reload } = useLoad(() => getReconciliation(projectId), [projectId, version])
 
   return (
@@ -36,13 +41,13 @@ export function ReconciliationSection({ projectId, version }: Props) {
         (load.data.purchases.length === 0 ? (
           <p className="muted">Nothing to reconcile yet. Purchases appear once documents are read and grouped.</p>
         ) : (
-          load.data.purchases.map((p) => <PurchaseResult key={p.key} projectId={projectId} p={p} />)
+          load.data.purchases.map((p) => <PurchaseResult key={p.key} projectId={projectId} p={p} onStatusChanged={onStatusChanged} />)
         ))}
     </section>
   )
 }
 
-function PurchaseResult({ projectId, p }: { projectId: string; p: PurchaseReconciliation }) {
+function PurchaseResult({ projectId, p, onStatusChanged }: { projectId: string; p: PurchaseReconciliation; onStatusChanged: () => void }) {
   const nothingCounted = p.rows.length === 0
   return (
     <article className="recon">
@@ -106,7 +111,7 @@ function PurchaseResult({ projectId, p }: { projectId: string; p: PurchaseReconc
         <div className="purchases__block">
           <h4>For review</h4>
           {p.findings.map((f) => (
-            <FindingCard key={f.fingerprint} projectId={projectId} f={f} />
+            <FindingCard key={f.fingerprint} projectId={projectId} f={f} onStatusChanged={onStatusChanged} />
           ))}
         </div>
       )}
@@ -152,11 +157,16 @@ function Qty({ value }: { value: string | null }) {
   )
 }
 
-function FindingCard({ projectId, f }: { projectId: string; f: Finding }) {
+function FindingCard({ projectId, f, onStatusChanged }: { projectId: string; f: Finding; onStatusChanged: () => void }) {
+  // The status a person last saved here; until then, what the server reported.
+  const [saved, setSaved] = useState<DiscrepancyStatus | null>(null)
+  const status = saved ?? (f.status === '' ? null : f.status)
+  const decided = status !== null && status !== 'needs_review' && status !== 'under_investigation'
   return (
-    <div className={`finding finding--${f.priority}`}>
+    <div className={`finding finding--${f.priority}${decided ? ' finding--decided' : ''}`}>
       <p className="finding__head">
-        <span className="match-tag">{PRIORITY_TEXT[f.priority]}</span> {f.summary}
+        <span className="match-tag">{PRIORITY_TEXT[f.priority]}</span>
+        {status !== null && <span className={`match-tag match-tag--status-${status}`}>{STATUS_LABELS[status]}</span>} {f.summary}
       </p>
       {f.evidence.length > 0 && (
         <details>
@@ -167,6 +177,17 @@ function FindingCard({ projectId, f }: { projectId: string; f: Finding }) {
             ))}
           </ul>
         </details>
+      )}
+      {f.discrepancyId !== '' && status !== null && (
+        <FindingDecision
+          projectId={projectId}
+          discrepancyId={f.discrepancyId}
+          initialStatus={status}
+          onSaved={(next) => {
+            setSaved(next)
+            onStatusChanged()
+          }}
+        />
       )}
     </div>
   )
