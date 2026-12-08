@@ -52,6 +52,12 @@ jobs:
           go-version-file: backend/go.mod
           # The module has no dependencies yet, so there is no go.sum to cache against.
           cache: false
+      # The text-extraction tests run the real pdftotext program against the sample PDFs.
+      - name: Install pdftotext
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          pdftotext -v
       - name: Formatting (gofmt)
         run: |
           unformatted="$(gofmt -l .)"
