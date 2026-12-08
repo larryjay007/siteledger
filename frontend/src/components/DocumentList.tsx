@@ -18,6 +18,7 @@ export function DocumentList({ documents }: Props) {
             <th scope="col">File</th>
             <th scope="col">Type</th>
             <th scope="col">Status</th>
+            <th scope="col">Pages</th>
             <th scope="col">Size</th>
             <th scope="col">Uploaded</th>
           </tr>
@@ -37,7 +38,11 @@ export function DocumentList({ documents }: Props) {
                 )}
               </td>
               <td className={doc.docType === null ? 'muted' : undefined}>{documentTypeLabel(doc.docType)}</td>
-              <td>{documentStatusLabel(doc.status)}</td>
+              <td>
+              {documentStatusLabel(doc.status)}
+              {doc.status === 'failed' && doc.statusMessage !== '' && <p className="doc-problem">{doc.statusMessage}</p>}
+            </td>
+            <td>{doc.pageCount ?? '–'}</td>
               <td>{formatFileSize(doc.sizeBytes)}</td>
               <td>{formatDate(doc.uploadedAt)}</td>
             </tr>

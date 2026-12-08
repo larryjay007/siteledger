@@ -431,3 +431,11 @@ a {
   border-radius: var(--radius);
   font-size: 0.85rem;
 }
+
+.doc-problem {
+  margin: var(--space-1) 0 0;
+  max-width: 22rem;
+  white-space: normal;
+  color: var(--bad);
+  font-size: 0.85rem;
+}
