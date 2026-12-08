@@ -3,22 +3,96 @@
 // Why environment variables: they let the same program run on your laptop and on a
 // server with different settings, and they keep secrets (database passwords, API keys)
 // out of the source code and out of Git.
+//
+// For local development, settings can also live in a file called ".env" next to where you
+// start the server. Git ignores that file. A real environment variable always wins over
+// the file, so a hosting platform's settings are never overridden by a stray file.
 package config
 
-import "os"
+import (
+	"bufio"
+	"io"
+	"os"
+	"strings"
+)
 
 // Config holds every setting the server needs.
 type Config struct {
 	// Port is the TCP port the HTTP server listens on.
 	Port string
+	// DatabaseURL is the PostgreSQL connection string. It contains the password, so it
+	// must never be logged or sent to a browser.
+	DatabaseURL string
 }
 
-// Load reads the settings from the environment, using a safe default when a variable
-// is not set.
+// Load reads the settings, using ".env" in the current directory if it exists.
 func Load() Config {
+	return loadFrom(".env")
+}
+
+// loadFrom is Load with the file path as a parameter, so tests can use a temporary file.
+func loadFrom(path string) Config {
+	loadDotEnvFile(path)
 	return Config{
-		Port: getenv("PORT", "8080"),
+		Port:        getenv("PORT", "8080"),
+		DatabaseURL: getenv("DATABASE_URL", ""),
 	}
+}
+
+// loadDotEnvFile copies the entries of a .env file into the process environment, except
+// for names that are already set. A missing or unreadable file is not an error: in
+// production there is no file and the environment is the only source.
+func loadDotEnvFile(path string) {
+	file, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+
+	entries, err := parseDotEnv(file)
+	if err != nil {
+		return
+	}
+	for key, value := range entries {
+		if _, alreadySet := os.LookupEnv(key); !alreadySet {
+			os.Setenv(key, value)
+		}
+	}
+}
+
+// parseDotEnv reads lines of the form KEY=value.
+//
+// Blank lines, lines starting with "#" and lines without a name before the "=" are
+// skipped. Only the first "=" separates the name from the value, so a value such as a
+// database URL may contain more of them. One pair of matching quotes around a value is
+// removed.
+func parseDotEnv(r io.Reader) (map[string]string, error) {
+	entries := make(map[string]string)
+	scanner := bufio.NewScanner(r)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, value, found := strings.Cut(line, "=")
+		key = strings.TrimSpace(key)
+		if !found || key == "" {
+			continue
+		}
+		entries[key] = unquote(strings.TrimSpace(value))
+	}
+	return entries, scanner.Err()
+}
+
+// unquote removes one pair of matching single or double quotes around s.
+func unquote(s string) string {
+	if len(s) >= 2 {
+		first, last := s[0], s[len(s)-1]
+		if first == last && (first == '"' || first == '\'') {
+			return s[1 : len(s)-1]
+		}
+	}
+	return s
 }
 
 // getenv returns the value of an environment variable, or fallback when it is empty.
