@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"os"
@@ -383,5 +384,152 @@ func TestListingWithAMalformedProjectIDIsEmptyNotAnError(t *testing.T) {
 	docs, err := s.ListDocuments(context.Background(), "not-a-uuid")
 	if err != nil || docs == nil || len(docs) != 0 {
 		t.Errorf("ListDocuments = %#v, %v; want a non-nil empty slice", docs, err)
+	}
+}
+
+func sampleExtraction() NewExtraction {
+	return NewExtraction{
+		Provider: "gemini", Model: "test-model", PromptVersion: "v1", RawResponse: `{"doc_type":"invoice"}`,
+		Warnings: []string{"Row 2 could not be found on page 1, so it was not used."},
+		DocType:  "invoice", DocTypeQuote: "INVOICE", DocTypePage: 1,
+		Fields: []NewField{
+			{Name: "reference", Value: "INV-2026-3351", Page: 1, Excerpt: "Invoice no. INV-2026-3351"},
+			{Name: "document_date", Value: "08 Dec 2026", Normalized: "2026-12-08", Page: 1, Excerpt: "Date 08 Dec 2026"},
+		},
+		Items: []NewItem{
+			{Description: "12mm reinforcement bar, 12m", Unit: "lengths", Quantity: "100.0000", UnitPrice: "9500.0000", Total: "950000.0000",
+				RawQuantity: "100", RawUnitPrice: "9,500.00", RawTotal: "950,000.00", Page: 1, Excerpt: "1 12mm reinforcement bar, 12m 100 9,500.00 950,000.00"},
+			{Description: "Binding wire", Page: 1, Excerpt: "2 Binding wire"}, // no numbers shown: stays NULL
+		},
+	}
+}
+
+func TestSaveAndReadAnExtraction(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "4444444444444444.pdf", strings.Repeat("4", 64)))
+
+	got, err := s.SaveExtraction(ctx, d.ID, sampleExtraction())
+	if err != nil {
+		t.Fatalf("SaveExtraction: %v", err)
+	}
+	if got.Status != "ready_for_review" || got.DocType == nil || *got.DocType != "invoice" {
+		t.Errorf("document = %+v", got)
+	}
+
+	ex, err := s.GetExtraction(ctx, p.ID, d.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ex.Run == nil || ex.Run.Status != "ok" || ex.Run.Model != "test-model" || len(ex.Run.Warnings) != 1 {
+		t.Errorf("run = %+v", ex.Run)
+	}
+	if len(ex.Fields) != 2 || len(ex.Items) != 2 {
+		t.Fatalf("fields %d, items %d", len(ex.Fields), len(ex.Items))
+	}
+	for _, f := range ex.Fields {
+		if f.Source != "ai" || f.Verified || f.OriginalValue == nil || *f.OriginalValue != f.Value || f.SourcePage == nil {
+			t.Errorf("field %+v: expected an unverified AI value that keeps its original and page", f)
+		}
+	}
+	first, second := ex.Items[0], ex.Items[1]
+	if first.Quantity == nil || *first.Quantity != "100.0000" || *first.Total != "950000.0000" || first.Currency != "NGN" {
+		t.Errorf("first row = %+v", first)
+	}
+	if second.Quantity != nil || second.UnitPrice != nil || second.Total != nil {
+		t.Errorf("a row with no numbers must have NULLs, not zeros: %+v", second)
+	}
+	var original map[string]any
+	if err := json.Unmarshal(first.Original, &original); err != nil || original["description"] != "12mm reinforcement bar, 12m" || original["quantity"] != "100.0000" {
+		t.Errorf("the model's row must be kept: %s (%v)", first.Original, err)
+	}
+}
+
+func TestASecondRunReplacesTheFirstUnlessAPersonEditedIt(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "5555555555555555.pdf", strings.Repeat("5", 64)))
+
+	s.SaveExtraction(ctx, d.ID, sampleExtraction())
+	second := sampleExtraction()
+	second.Fields = second.Fields[:1]
+	second.Items = second.Items[:1]
+	if _, err := s.SaveExtraction(ctx, d.ID, second); err != nil {
+		t.Fatalf("a rerun before any edit should replace: %v", err)
+	}
+	ex, _ := s.GetExtraction(ctx, p.ID, d.ID)
+	if len(ex.Fields) != 1 || len(ex.Items) != 1 {
+		t.Errorf("after a rerun: %d fields, %d items; want 1 and 1", len(ex.Fields), len(ex.Items))
+	}
+
+	// A person confirms a value. A further run must refuse to overwrite it.
+	if _, err := pool.Exec(ctx, "UPDATE document_fields SET verified = true WHERE document_id = $1::uuid", d.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveExtraction(ctx, d.ID, sampleExtraction()); !errors.Is(err, ErrEdited) {
+		t.Errorf("err = %v, want ErrEdited", err)
+	}
+	ex, _ = s.GetExtraction(ctx, p.ID, d.ID)
+	if len(ex.Fields) != 1 || !ex.Fields[0].Verified {
+		t.Errorf("a refused rerun changed the stored values: %+v", ex.Fields)
+	}
+}
+
+func TestExtractionIsAllOrNothingAndScoped(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	a, _ := s.CreateProject(ctx, "A", "")
+	b, _ := s.CreateProject(ctx, "B", "")
+	d, _ := s.AddDocument(ctx, newDoc(a.ID, "6666666666666666.pdf", strings.Repeat("6", 64)))
+
+	// The database refuses an unknown field name; nothing from that run may remain.
+	bad := sampleExtraction()
+	bad.Fields = append(bad.Fields, NewField{Name: "favourite_colour", Value: "blue"})
+	if _, err := s.SaveExtraction(ctx, d.ID, bad); err == nil {
+		t.Fatal("an unknown field name was accepted")
+	}
+	ex, _ := s.GetExtraction(ctx, a.ID, d.ID)
+	if ex.Run != nil || len(ex.Fields) != 0 || len(ex.Items) != 0 {
+		t.Errorf("a failed save left something behind: %+v", ex)
+	}
+	got, _ := s.GetDocument(ctx, a.ID, d.ID)
+	if got.Status != "uploaded" {
+		t.Errorf("status = %s after a failed save, want uploaded", got.Status)
+	}
+
+	s.SaveExtraction(ctx, d.ID, sampleExtraction())
+	if _, err := s.GetExtraction(ctx, b.ID, d.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an extraction was readable through another project: %v", err)
+	}
+	if _, err := s.SaveExtraction(ctx, "00000000-0000-0000-0000-000000000000", sampleExtraction()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("a missing document: %v, want ErrNotFound", err)
+	}
+}
+
+func TestDatabaseRefusesBadNumbersAndRecordsFailures(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "7777777777777777.pdf", strings.Repeat("7", 64)))
+
+	neg := sampleExtraction()
+	neg.Items[0].Quantity = "-5.0000"
+	if _, err := s.SaveExtraction(ctx, d.ID, neg); err == nil {
+		t.Error("a negative quantity was accepted")
+	}
+
+	got, err := s.RecordExtractionFailure(ctx, d.ID, "gemini", "m", "v1", "HTTP 503 high demand", "The model service is busy.")
+	if err != nil || got.Status != "failed" || got.StatusMessage != "The model service is busy." {
+		t.Errorf("RecordExtractionFailure = %+v, %v", got, err)
+	}
+	ex, _ := s.GetExtraction(ctx, p.ID, d.ID)
+	if ex.Run == nil || ex.Run.Status != "failed" || ex.Run.Error != "HTTP 503 high demand" {
+		t.Errorf("the technical reason must be kept in the run: %+v", ex.Run)
 	}
 }
