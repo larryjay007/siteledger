@@ -11,6 +11,7 @@ interface Props {
 /** A project's documents, newest first. */
 export function DocumentList({ documents }: Props) {
   const nameOf = new Map(documents.map((d) => [d.id, d.originalFilename]))
+  const refOf = new Map(documents.map((d) => [d.id, d.reference]))
   return (
     <div className="doc-table-wrap">
       <table className="doc-table">
@@ -32,9 +33,18 @@ export function DocumentList({ documents }: Props) {
                 <a href={documentFileUrl(doc.projectId, doc.id)} target="_blank" rel="noreferrer" className="doc-pdf-link">
                   PDF
                 </a>
+                {doc.reference !== null && doc.reference !== '' && (
+                  <p className="doc-ref">
+                    <span className="muted">No.</span> {doc.reference}
+                  </p>
+                )}
                 {doc.duplicateOf !== null && (
                   <p className="doc-flag">
-                    Identical to an earlier upload{nameOf.has(doc.duplicateOf) ? `: ${nameOf.get(doc.duplicateOf)}` : ''}. It is kept and flagged
+                    Identical to an earlier upload
+                    {nameOf.has(doc.duplicateOf)
+                      ? `: ${nameOf.get(doc.duplicateOf)}${refOf.get(doc.duplicateOf) ? ` (${refOf.get(doc.duplicateOf)})` : ''}`
+                      : ''}
+                    . It is kept and flagged
                     so it can be counted once.
                   </p>
                 )}

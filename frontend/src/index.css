@@ -1440,3 +1440,10 @@ button:not(:disabled):active {
     animation: none;
   }
 }
+
+/* The document's own number under its filename, so files that share a name can be told apart. */
+.doc-ref {
+  margin: 2px 0 0;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}

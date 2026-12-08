@@ -48,6 +48,8 @@ export interface DocumentRecord {
   /** The id of an earlier identical file in the same project, if there is one. */
   duplicateOf: string | null
   uploadedAt: string
+  /** The document's own number as read from it and confirmed by a person; null until one is known. */
+  reference: string | null
 }
 
 export interface DocumentList {
