@@ -3,6 +3,7 @@ import { getProject, listDocuments } from '../api/client'
 import { DocumentList } from '../components/DocumentList'
 import { DocumentUpload } from '../components/DocumentUpload'
 import { EmptyState, ErrorBox, Loading } from '../components/LoadState'
+import { PurchasesSection } from '../components/PurchasesSection'
 import { formatDate } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 
@@ -44,6 +45,10 @@ export function ProjectPage() {
                 <DocumentList documents={docs.load.data} />
               ))}
           </section>
+
+          {docs.load.kind === 'ready' && docs.load.data.length > 0 && (
+            <PurchasesSection projectId={load.data.id} documents={docs.load.data} />
+          )}
         </>
       )}
     </>

@@ -132,3 +132,52 @@ export interface LineItemInput {
   unitPrice: string
   total: string
 }
+
+/** A document as the matches screen shows it. */
+export interface MatchDoc {
+  documentId: string
+  filename: string
+  type: DocumentType | ''
+  reference: string
+  /** True once a person has confirmed the document's values. */
+  verified: boolean
+}
+
+/** How a document sits in a purchase: tied by a printed number, or confirmed by a person. */
+export interface MatchLink extends MatchDoc {
+  strength: 'strong' | 'conflicting' | 'confirmed'
+  basis: 'reference' | 'confirmed'
+  reasons: string[]
+}
+
+export interface Purchase {
+  key: string
+  label: string
+  documents: MatchLink[]
+}
+
+export interface MatchCandidate {
+  transactionKey: string
+  transactionLabel: string
+  strength: 'possible' | 'weak'
+  score: number
+  reasons: string[]
+}
+
+/** A document that quotes no order number: a person decides where it belongs. */
+export interface MatchSuggestion extends MatchDoc {
+  candidates: MatchCandidate[]
+}
+
+export interface NotMatchedYet {
+  documentId: string
+  filename: string
+  reason: string
+}
+
+export interface Matches {
+  transactions: Purchase[]
+  needsDecision: MatchSuggestion[]
+  unmatched: MatchDoc[]
+  notReady: NotMatchedYet[]
+}

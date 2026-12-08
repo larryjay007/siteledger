@@ -721,3 +721,131 @@ a {
   color: var(--ok);
   font-weight: 600;
 }
+
+/* Purchases: documents grouped by the order they belong to. */
+.purchases__block {
+  margin-top: var(--space-4);
+}
+
+.purchases__block h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 1rem;
+}
+
+.decision {
+  border: 1px solid var(--highlight);
+  background: var(--warn-bg);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.decision__title {
+  margin: 0 0 var(--space-2);
+  font-weight: 600;
+}
+
+.candidate {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.candidate--possible {
+  border-color: var(--ok);
+}
+
+.candidate__head {
+  margin: 0;
+}
+
+.candidate__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.candidate details,
+.purchase__doc details {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.candidate details ul,
+.purchase__doc details ul {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.2rem;
+}
+
+.match-tag {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  margin-left: var(--space-1);
+}
+
+.match-tag--strong,
+.match-tag--confirmed,
+.match-tag--verified {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+
+.match-tag--conflicting {
+  background: var(--bad-bg);
+  color: var(--bad);
+}
+
+.purchase {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.purchase__title {
+  margin: 0 0 var(--space-2);
+  font-size: 1.05rem;
+}
+
+.purchase__docs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.purchase__doc {
+  padding: var(--space-2) 0;
+  border-top: 1px solid var(--line);
+}
+
+.purchase__doc:first-child {
+  border-top: 0;
+}
+
+.purchase__doc--conflicting {
+  background: var(--bad-bg);
+  padding-left: var(--space-2);
+}
+
+.plain-list {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.decision__others {
+  margin-top: var(--space-2);
+  font-size: 0.9rem;
+}
+
+.decision__others summary {
+  cursor: pointer;
+  color: var(--muted);
+}

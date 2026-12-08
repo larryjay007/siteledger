@@ -5,6 +5,7 @@ import type {
   Extraction,
   Health,
   LineItemInput,
+  Matches,
   NewProject,
   PageText,
   Project,
@@ -198,4 +199,29 @@ export function verifyDocument(projectId: string, documentId: string): Promise<D
 /** Asks for the document to be read (again) by the model. */
 export function extractDocument(projectId: string, documentId: string): Promise<DocumentRecord> {
   return sendJSON('POST', `${documentPath(projectId, documentId)}/extract`)
+}
+
+function matchesPath(projectId: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/matches`
+}
+
+/** Which documents belong together, and which need a person's decision. */
+export function getMatches(projectId: string): Promise<Matches> {
+  return request<Matches>(matchesPath(projectId))
+}
+
+/** Say whether a document belongs to a suggested purchase. Returns the new picture. */
+export function decideMatch(
+  projectId: string,
+  documentId: string,
+  transactionKey: string,
+  decision: 'confirmed' | 'rejected',
+): Promise<Matches> {
+  return sendJSON<Matches>('PUT', `${matchesPath(projectId)}/decisions`, { documentId, transactionKey, decision })
+}
+
+/** Take a decision back, so the document is suggested again. */
+export function undoMatchDecision(projectId: string, documentId: string, transactionKey: string): Promise<Matches> {
+  const query = `?documentId=${encodeURIComponent(documentId)}&transactionKey=${encodeURIComponent(transactionKey)}`
+  return request<Matches>(`${matchesPath(projectId)}/decisions${query}`, { method: 'DELETE' })
 }
