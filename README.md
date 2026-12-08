@@ -23,29 +23,48 @@ was written during the hackathon. All demo documents are synthetic and labelled 
 
 ## Run it locally
 
-You need Go 1.25 or newer, Node 22 or newer and Git. Two terminals:
+You need Go 1.25 or newer, Node 22 or newer, Git and PostgreSQL 16 installed (only its
+programs are used, see below). On Windows:
+
+**1. The database, once.** This creates a private PostgreSQL server inside the project
+(in `.local/`, which Git ignores) on port 5433. It does not touch any PostgreSQL you
+already have, and nobody needs to know an existing password: everything is generated.
 
 ```
-# Terminal 1: the API (http://localhost:8080)
+powershell -ExecutionPolicy Bypass -File scripts\dev-db.ps1 setup
+```
+
+Run it in a normal PowerShell window and leave that window open: the database server runs
+while it does. Later: `scripts\dev-db.ps1 start`, `stop` and `status`. The script writes
+`backend/.env` (ignored by Git) with the connection settings.
+
+**2. The API and the web app**, in two more terminals:
+
+```
+# the API (http://localhost:8080). It creates its tables on start.
 cd backend
 go run ./cmd/server
 
-# Terminal 2: the web app (http://localhost:5173)
+# the web app (http://localhost:5173)
 cd frontend
 npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The page shows "Server connected" when it can reach the API.
-In development the web app forwards requests for `/api` to the API, so there is nothing
-else to configure.
+Open http://localhost:5173. The footer says "Server connected" when the web app can reach
+the API and the API can reach the database. In development the web app forwards requests
+for `/api` to the API, so there is nothing else to configure.
 
-Checks:
+**Checks:**
 
 ```
 cd backend && go vet ./... && go test ./...
 cd frontend && npm run build && npm run lint
 ```
 
-The database (PostgreSQL 16) is introduced in stage 2 of the [plan](docs/PLAN.md).
+The database tests run when `DATABASE_URL_TEST` is set (it is, in `backend/.env`; export
+it to run them) and are skipped otherwise. They wipe the database named in that variable,
+so they refuse to run unless its name ends in `_test`.
 
+Tables are created by numbered files in `backend/internal/store/migrations/`, applied once
+each in order. To change the schema, add a new file; never edit one that has been applied.
