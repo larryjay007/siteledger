@@ -24,3 +24,6 @@ frontend/dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Backups hold real database rows and PDFs: never commit them.
+backend/backups/
