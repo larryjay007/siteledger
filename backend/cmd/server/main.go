@@ -14,7 +14,9 @@ import (
 
 	"siteledger/internal/config"
 	"siteledger/internal/httpapi"
+	"siteledger/internal/llm"
 	"siteledger/internal/pdftext"
+	"siteledger/internal/pipeline"
 	"siteledger/internal/storage"
 	"siteledger/internal/store"
 )
@@ -54,9 +56,24 @@ func main() {
 		log.Fatalf("starting: %v", err)
 	}
 
+	// The model reads documents in the background, one at a time. Without a key the feature
+	// is simply off: documents are stored and their text read, nothing more.
+	var jobs httpapi.Jobs
+	if cfg.GeminiAPIKey != "" {
+		model := &llm.Gemini{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel}
+		// 4 seconds between calls keeps a free account (about 15 requests a minute) within its limit.
+		worker := pipeline.NewWorker(db, model, "gemini", cfg.GeminiModel, 4*time.Second)
+		go worker.Run(ctx)
+		worker.Resume(ctx)
+		jobs = worker
+		log.Printf("documents will be read by the model %s", cfg.GeminiModel)
+	} else {
+		log.Print("GEMINI_API_KEY is not set: documents are stored but not read by the model.")
+	}
+
 	srv := &http.Server{
 		Addr:    ":" + cfg.Port,
-		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Text: &pdftext.Pdftotext{Binary: cfg.PdftotextPath}, Database: db}),
+		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Text: &pdftext.Pdftotext{Binary: cfg.PdftotextPath}, Jobs: jobs, Database: db}),
 		// Without a limit, a client that opens a connection and never finishes sending
 		// its headers holds that connection forever. Always set these.
 		ReadHeaderTimeout: 5 * time.Second,

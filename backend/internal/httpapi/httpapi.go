@@ -23,6 +23,12 @@ type ProjectStore interface {
 	GetProject(ctx context.Context, id string) (store.Project, error)
 }
 
+// Jobs queues documents for the model to read in the background.
+type Jobs interface {
+	// Enqueue marks the document as being read and queues it. It returns the document as updated.
+	Enqueue(ctx context.Context, projectID, documentID string) (store.Document, error)
+}
+
 // Pinger reports whether the database is reachable.
 type Pinger interface {
 	Ping(ctx context.Context) error
@@ -34,7 +40,9 @@ type Deps struct {
 	Documents DocumentStore
 	Files     storage.Storage
 	// Text reads the text of uploaded PDFs. When nil, uploads are stored but not read.
-	Text     pdftext.Extractor
+	Text pdftext.Extractor
+	// Jobs queues a document to be read by the model. When nil, documents are not sent to it.
+	Jobs     Jobs
 	Database Pinger
 }
 
@@ -64,6 +72,10 @@ func NewRouter(deps Deps) http.Handler {
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}", h.getDocument)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/file", h.downloadDocument)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/pages", h.listPages)
+			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/extraction", h.getExtraction)
+			if deps.Jobs != nil {
+				mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/extract", h.extractDocument)
+			}
 		}
 	}
 	return mux

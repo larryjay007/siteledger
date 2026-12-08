@@ -98,6 +98,28 @@ func (f *fakeDocuments) ListPages(_ context.Context, _, _ string) ([]store.Page,
 	return out, nil
 }
 
+func (f *fakeDocuments) GetExtraction(_ context.Context, projectID, id string) (store.Extraction, error) {
+	d, ok := f.docs[id]
+	if !ok || d.ProjectID != projectID {
+		return store.Extraction{}, store.ErrNotFound
+	}
+	return store.Extraction{Fields: []store.Field{{Name: "reference", Value: "INV-1", Source: "ai"}}, Items: []store.LineItem{}}, nil
+}
+
+// fakeJobs stands in for the background worker.
+type fakeJobs struct {
+	queued []string
+	err    error
+}
+
+func (f *fakeJobs) Enqueue(_ context.Context, projectID, documentID string) (store.Document, error) {
+	if f.err != nil {
+		return store.Document{ID: documentID, ProjectID: projectID, Status: "failed", StatusMessage: "busy"}, f.err
+	}
+	f.queued = append(f.queued, documentID)
+	return store.Document{ID: documentID, ProjectID: projectID, Status: "processing"}, nil
+}
+
 // fakeText stands in for pdftotext.
 type fakeText struct {
 	pages []string
@@ -135,12 +157,22 @@ func newUploadEnv(t *testing.T) *uploadEnv {
 // withText turns on reading with the given fake and returns it.
 func (e *uploadEnv) withText(t *testing.T, text *fakeText) {
 	t.Helper()
-	e.router = NewRouter(Deps{
+	e.withJobs(t, text, nil)
+}
+
+// withJobs also turns on the background model reading.
+func (e *uploadEnv) withJobs(t *testing.T, text *fakeText, jobs Jobs) {
+	t.Helper()
+	deps := Deps{
 		Projects:  &fakeProjects{getValue: store.Project{ID: testProject, Name: "P"}},
 		Documents: e.docs,
 		Files:     mustLocal(t, e.dir),
 		Text:      text,
-	})
+	}
+	if jobs != nil {
+		deps.Jobs = jobs
+	}
+	e.router = NewRouter(deps)
 }
 
 func (e *uploadEnv) storedFiles(t *testing.T) []string {
@@ -518,5 +550,95 @@ func TestListPagesReturnsTheTextInOrder(t *testing.T) {
 	if rec := serve(env.router, http.MethodGet,
 		"/api/projects/"+testProject+"/documents/nope/pages", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("pages of a missing document = %d, want 404", rec.Code)
+	}
+}
+
+func TestAReadableUploadIsQueuedForTheModel(t *testing.T) {
+	env := newUploadEnv(t)
+	jobs := &fakeJobs{}
+	env.withJobs(t, &fakeText{pages: []string{"page"}}, jobs)
+
+	body := decode(t, upload(env, "x.pdf", samplePDF(10)))
+	if body["status"] != "processing" {
+		t.Errorf("response = %v, want status processing", body)
+	}
+	if len(jobs.queued) != 1 {
+		t.Errorf("queued = %v, want the new document", jobs.queued)
+	}
+}
+
+func TestAnUnreadableUploadIsNeverSentToTheModel(t *testing.T) {
+	env := newUploadEnv(t)
+	jobs := &fakeJobs{}
+	env.withJobs(t, &fakeText{err: pdftext.ErrNoText}, jobs)
+	body := decode(t, upload(env, "x.pdf", samplePDF(10)))
+	if body["status"] != "failed" || len(jobs.queued) != 0 {
+		t.Errorf("response = %v, queued = %v; a document with no text must not reach the model", body, jobs.queued)
+	}
+}
+
+func TestAFullQueueDoesNotLoseTheUpload(t *testing.T) {
+	env := newUploadEnv(t)
+	env.withJobs(t, &fakeText{pages: []string{"page"}}, &fakeJobs{err: errors.New("queue full")})
+	rec := upload(env, "x.pdf", samplePDF(10))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d; the file is stored, so the upload succeeded", rec.Code)
+	}
+	if body := decode(t, rec); body["status"] != "failed" {
+		t.Errorf("response = %v", body)
+	}
+	if len(env.storedFiles(t)) != 1 {
+		t.Error("the original must be kept")
+	}
+}
+
+func TestExtractEndpointQueuesAndRefusesWhenBusyOrUnreadable(t *testing.T) {
+	env := newUploadEnv(t)
+	jobs := &fakeJobs{}
+	env.withJobs(t, &fakeText{pages: []string{"page"}}, nil) // upload without queueing
+	upload(env, "x.pdf", samplePDF(10))
+	env.withJobs(t, &fakeText{pages: []string{"page"}}, jobs)
+	path := "/api/projects/" + testProject + "/documents/22222222-2222-2222-2222-222222222222/extract"
+
+	if rec := serve(env.router, http.MethodPost, path, ""); rec.Code != http.StatusAccepted || len(jobs.queued) != 1 {
+		t.Errorf("status = %d, queued %v; want 202 and one queued", rec.Code, jobs.queued)
+	}
+
+	d := env.docs.docs["22222222-2222-2222-2222-222222222222"]
+	d.Status = "processing"
+	env.docs.docs[d.ID] = d
+	if rec := serve(env.router, http.MethodPost, path, ""); rec.Code != http.StatusConflict {
+		t.Errorf("a document already being read: status = %d, want 409", rec.Code)
+	}
+
+	d.Status, d.PageCount = "failed", nil
+	env.docs.docs[d.ID] = d
+	if rec := serve(env.router, http.MethodPost, path, ""); rec.Code != http.StatusConflict {
+		t.Errorf("a document with no text: status = %d, want 409", rec.Code)
+	}
+	if rec := serve(env.router, http.MethodPost, "/api/projects/"+testProject+"/documents/nope/extract", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("a missing document: status = %d, want 404", rec.Code)
+	}
+}
+
+func TestExtractRouteIsAbsentWithoutAModel(t *testing.T) {
+	env := newUploadEnv(t)
+	path := "/api/projects/" + testProject + "/documents/22222222-2222-2222-2222-222222222222/extract"
+	if rec := serve(env.router, http.MethodPost, path, ""); rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("status = %d; without a model there is nothing to ask for", rec.Code)
+	}
+}
+
+func TestGetExtraction(t *testing.T) {
+	env := newUploadEnv(t)
+	upload(env, "x.pdf", samplePDF(10))
+	rec := serve(env.router, http.MethodGet,
+		"/api/projects/"+testProject+"/documents/22222222-2222-2222-2222-222222222222/extraction", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"fields":[`) || !strings.Contains(rec.Body.String(), `"lineItems":[]`) {
+		t.Errorf("status %d body %s", rec.Code, rec.Body.String())
+	}
+	if rec := serve(env.router, http.MethodGet,
+		"/api/projects/other/documents/22222222-2222-2222-2222-222222222222/extraction", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("another project's document: status = %d, want 404", rec.Code)
 	}
 }

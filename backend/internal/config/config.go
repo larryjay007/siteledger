@@ -28,6 +28,12 @@ type Config struct {
 	StorageDir string
 	// PdftotextPath is the program that reads text out of PDFs. The default finds it on PATH.
 	PdftotextPath string
+	// GeminiAPIKey is the model service's key. It is a secret: never log it or send it to a
+	// browser. Empty means documents are stored and read for text but not sent to the model.
+	GeminiAPIKey string
+	// GeminiModel is the model that reads documents. It changes as Google retires models, so it
+	// is a setting and not a constant.
+	GeminiModel string
 }
 
 // Load reads the settings, using ".env" in the current directory if it exists.
@@ -43,6 +49,8 @@ func loadFrom(path string) Config {
 		DatabaseURL:   getenv("DATABASE_URL", ""),
 		StorageDir:    getenv("STORAGE_DIR", "storage"),
 		PdftotextPath: getenv("PDFTOTEXT_PATH", "pdftotext"),
+		GeminiAPIKey:  getenv("GEMINI_API_KEY", ""),
+		GeminiModel:   getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
 	}
 }
 

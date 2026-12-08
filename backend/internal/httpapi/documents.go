@@ -36,6 +36,7 @@ type DocumentStore interface {
 	AddDocument(ctx context.Context, n store.NewDocument) (store.Document, error)
 	ListDocuments(ctx context.Context, projectID string) ([]store.Document, error)
 	GetDocument(ctx context.Context, projectID, id string) (store.Document, error)
+	GetExtraction(ctx context.Context, projectID, documentID string) (store.Extraction, error)
 	SaveDocumentText(ctx context.Context, id string, pages []string) (store.Document, error)
 	MarkDocumentFailed(ctx context.Context, id, message string) (store.Document, error)
 	ListPages(ctx context.Context, projectID, documentID string) ([]store.Page, error)
@@ -131,6 +132,7 @@ func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	doc = h.readText(r.Context(), doc)
+	doc = h.queueReading(r.Context(), doc)
 	w.Header().Set("Location", "/api/projects/"+projectID+"/documents/"+doc.ID)
 	writeJSON(w, http.StatusCreated, doc)
 }
@@ -177,6 +179,70 @@ func (h *handlers) readText(ctx context.Context, doc store.Document) store.Docum
 		return h.markFailed(ctx, doc, msgTryAgain)
 	}
 	return saved
+}
+
+// queueReading hands a document whose text was read to the model, if a model is configured.
+// If the queue is full the document is marked failed with a plain message and the upload still
+// succeeds: the original is kept, and reading can be tried again.
+func (h *handlers) queueReading(ctx context.Context, doc store.Document) store.Document {
+	if h.deps.Jobs == nil || doc.PageCount == nil || doc.Status != "uploaded" {
+		return doc
+	}
+	queued, err := h.deps.Jobs.Enqueue(ctx, doc.ProjectID, doc.ID)
+	if err != nil {
+		log.Printf("queueing %s for reading: %v", doc.ID, err)
+		if queued.ID != "" {
+			return queued
+		}
+		return doc
+	}
+	return queued
+}
+
+// extractDocument asks for a document to be read (again) by the model.
+func (h *handlers) extractDocument(w http.ResponseWriter, r *http.Request) {
+	doc, err := h.deps.Documents.GetDocument(r.Context(), r.PathValue("id"), r.PathValue("docId"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That document does not exist.")
+		return
+	}
+	if err != nil {
+		serverError(w, "getting a document to read", err)
+		return
+	}
+	switch {
+	case doc.Status == "processing":
+		writeError(w, http.StatusConflict, "This document is already being read.")
+		return
+	case doc.PageCount == nil:
+		writeError(w, http.StatusConflict, "This document has no readable text, so it cannot be read.")
+		return
+	}
+	queued, err := h.deps.Jobs.Enqueue(r.Context(), doc.ProjectID, doc.ID)
+	if err != nil {
+		if queued.ID != "" {
+			writeJSON(w, http.StatusServiceUnavailable, queued)
+			return
+		}
+		serverError(w, "queueing a document", err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, queued)
+}
+
+// getExtraction returns what was read from a document: the values with their source page and
+// words, the rows, and the warnings from the latest reading.
+func (h *handlers) getExtraction(w http.ResponseWriter, r *http.Request) {
+	ex, err := h.deps.Documents.GetExtraction(r.Context(), r.PathValue("id"), r.PathValue("docId"))
+	if errors.Is(err, store.ErrNotFound) {
+		writeError(w, http.StatusNotFound, "That document does not exist.")
+		return
+	}
+	if err != nil {
+		serverError(w, "getting an extraction", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ex)
 }
 
 func (h *handlers) markFailed(ctx context.Context, doc store.Document, message string) store.Document {
