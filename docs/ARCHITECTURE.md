@@ -63,7 +63,7 @@ is strong and has no conflict, and even then it can be undone.
 ## Repository layout
 
 ```
-zura-hack/
+siteledger/
   README.md
   .env.example            names of variables only, never values
   docs/                   MVP, architecture, database, plan
