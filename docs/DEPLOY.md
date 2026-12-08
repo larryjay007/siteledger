@@ -1,65 +1,107 @@
-# Deploying SiteLedger
+# Deploying SiteLedger on free plans
 
-SiteLedger runs as **one container** (the Go server, the built web pages and `pdftotext`) plus a
-PostgreSQL database and a volume for the uploaded PDFs. The steps below use
-[Railway](https://railway.com), because it gives all three in one place, deploys straight from the
-GitHub repository, and needs no command-line tools. Any host that runs a Dockerfile, offers
-PostgreSQL and can mount a persistent volume works the same way.
+This is the setup that runs the live demo. It costs nothing and needs no payment card.
 
-## Why this host
+| Part | Where | Why |
+|---|---|---|
+| Web pages | Vercel (Hobby plan) | Builds the React app from the repository and serves it |
+| API | Render (free Web Service, Docker) | Runs the Go server and `pdftotext` from the `Dockerfile` |
+| Database | Supabase (free plan, PostgreSQL) | Stores everything except the PDFs |
+| PDF files | Supabase Storage (private bucket) | Render's disk is wiped on every deploy and restart, so files must not live there |
 
-| Need | Why it rules hosts in or out |
-|---|---|
-| Runs a Dockerfile | `pdftotext` is a system program, so a plain "Node" or "Go" runtime is not enough |
-| **Persistent volume** | Uploaded PDFs are stored on disk. Render's free plan has no persistent disk and also sleeps after 15 minutes idle, so documents would vanish mid-demo |
-| PostgreSQL next to the app | One bill, one dashboard, a private network between them |
+Plans and limits change. Check each host's pricing page before relying on a figure here.
 
-Plans and prices change. Check the host's pricing page before relying on any figure.
+## What each piece needs
 
-## What you do (about 10 minutes)
+**Keys and passwords never go in Git or in chat.** They are pasted into each host's own settings
+form. The Supabase *service* key and the database password must never reach the web pages.
 
-Creating the account and entering the key are yours to do: an account is tied to you, and the
-Gemini key must never pass through chat or Git.
+### 1. Supabase
 
-1. **Sign up** at railway.com with your GitHub account.
-2. **New Project, Deploy from GitHub repo**, and choose `larryjay007/siteledger`. Give Railway access
-   to that one repository only. It finds the `Dockerfile` by itself (`railway.json` says so).
-3. **Add the database:** in the project, `+ New`, `Database`, `Add PostgreSQL`.
-4. **Connect them.** Open the app service, `Variables`, and add:
+1. Create a project (note the region, and keep the database password in a password manager).
+2. **Database address:** Project Settings, Database, Connection string, **Session pooler** (port 5432).
+   It works over IPv4 and supports the prepared statements the server uses. The "direct" address is
+   IPv6-only and fails from Render.
+3. **Storage:** create a **private** bucket named `siteledger-docs`.
+4. **Keys:** Project Settings, API keys. The server needs the *secret* key (`sb_secret_...`) and the project
+   URL. Do not use the publishable key for the server.
+5. The tables are created by the server on first start (numbered migrations). Migration 0007 turns on
+   row-level security for every table, so the public key can read and write nothing.
 
-   | Variable | Value |
-   |---|---|
-   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (Railway offers this as a reference) |
-   | `GEMINI_API_KEY` | your key, pasted into Railway's form |
-   | `GEMINI_MODEL` | the model name, for example `gemini-3.5-flash-lite` |
+### 2. Render (API)
 
-   Nothing else is needed: `PORT` is set by Railway, and the image already sets `STATIC_DIR`,
-   `STORAGE_DIR` and `PDFTOTEXT_PATH`.
-5. **Add the volume:** app service, `Settings`, `Volumes`, mount path `/data`.
-6. **Get an address:** `Settings`, `Networking`, `Generate Domain`.
-7. Wait for the deploy to turn green, then open `https://<your-domain>/api/health`. It should say
-   `"status":"ok"` and `"database":"ok"`. The site itself is at `https://<your-domain>/`.
+New, Web Service, connect the GitHub repository, then:
+
+- Language **Docker**; Root Directory, Build Context and Dockerfile Path left empty / `.` / `./Dockerfile`.
+- Instance type **Free**. Pick a region near your Supabase project.
+- Health Check Path: `/api/health`.
+- Environment variables:
+
+  | Variable | Value |
+  |---|---|
+  | `DATABASE_URL` | the Supabase **session pooler** connection string |
+  | `STORAGE_BACKEND` | `supabase` (without it files go to Render's temporary disk) |
+  | `SUPABASE_URL` | the project URL |
+  | `SUPABASE_SERVICE_KEY` | the secret key |
+  | `SUPABASE_BUCKET` | `siteledger-docs` |
+  | `GEMINI_API_KEY` | your key |
+  | `GEMINI_MODEL` | for example `gemini-3.1-flash-lite` |
+  | `ALLOWED_ORIGINS` | the Vercel address, exactly, with no trailing slash |
+
+On start the server checks that it can store, read back and delete a test file in the bucket, and logs
+the result. If it says file storage failed, nothing else will work for uploads.
+
+**Deploying:** turn on Auto-Deploy for the branch. If a push does not appear to deploy, use
+Manual Deploy, Deploy latest commit. Check `/api/health` afterwards.
+
+### 3. Vercel (web pages)
+
+Import the repository, then:
+
+- Root Directory `frontend`, Framework Vite, build `npm run build`, output `dist`.
+- Environment variable `VITE_API_URL` = the Render address (no trailing slash). It is baked in at build
+  time, so changing it needs a redeploy.
+- `frontend/vercel.json` sets the single-page-app rewrite, the security headers and a content security
+  policy. If you change the API address, change `connect-src` and `frame-src` there too.
+
+Finally, put the Vercel address into Render's `ALLOWED_ORIGINS` and redeploy Render.
+
+## Checking it
+
+```
+curl https://<api>/api/health          # {"database":"ok","service":"siteledger-api","status":"ok"}
+```
+
+Then open the Vercel address, open the demo project, and open a document: the PDF should appear beside
+its values. Upload a sample scenario, read it, confirm it, and look at the reconciliation.
 
 ## How it starts
 
-The container starts as root only to make the mounted volume writable, then runs the server as the
-unprivileged user `siteledger` (`deploy/entrypoint.sh`). The server applies any new database
-migrations before it accepts requests, and reports a missing `pdftotext` or an unwritable volume in
-its log at startup.
+The container starts as root only to make the mounted directory writable, then runs the server as the
+unprivileged user `siteledger` (`deploy/entrypoint.sh`). The server applies any new database migrations
+before it accepts requests, retries the database connection for about 30 seconds (a free database may be
+waking up), and reports a missing `pdftotext` or an unusable file store in its log at startup.
 
 ## What CI checks
 
-Every push builds the image and starts it beside a throwaway PostgreSQL. It checks that the pages and
-a reloaded deep link are served, that an unknown `/api/...` address is a JSON 404 and not a web page,
-that the server is not running as root, that `pdftotext` exists, and that a sample PDF can be uploaded,
-stored on the volume and read. If that job is green, a host that follows the steps above will start.
+Every push builds the image and starts it beside a throwaway PostgreSQL. It checks that the pages and a
+reloaded deep link are served, that an unknown `/api/...` address is a JSON 404 and not a web page, that
+the server is not running as root, that `pdftotext` exists, and that a sample PDF can be uploaded, stored
+and read. If that job is green, the image will start on a host that follows the steps above.
 
-## Known limits
+## Free-plan limits
 
-- **Model quota.** On Google's free tier each model allows about 20 requests a day. Reading the 22
-  sample documents uses more than one model's daily quota, so a fresh deployment cannot read them all
-  in one day on the free tier.
-- **Single volume, single instance.** Files live on one volume, so run exactly one instance of the
-  app. Moving to object storage would mean a new implementation of the `storage.Storage` interface.
-- **No sign-in.** Anyone with the address can use the app. That is fine for a demo with synthetic data
-  and wrong for real records.
+| Limit | Effect |
+|---|---|
+| Render sleeps after 15 minutes without a request | The first request afterwards takes about a minute. The page shows a "waking the server" notice and retries reads. |
+| Render free: 750 hours a month, shared by all free services in the workspace | One always-on service fits; a second one running all month would exhaust it. |
+| Supabase free pauses a project after a week of inactivity | Any request to the health check touches the database; a scheduled ping avoids it. |
+| Supabase free: 500 MB database, 1 GB files, 50 MB per file | The app limits uploads to 20 MB. |
+| Gemini free tier: about 20 requests a day per model | Reading many new documents in one day is limited. The demo project is already read. |
+| No automatic downloadable backups on the free plan | Run the backup tool: see [`BACKUP.md`](BACKUP.md). |
+
+## Known limits of the demo
+
+- **No sign-in.** Anyone with the address can use it. Writes are rate-limited per visitor, but that is a
+  guard against runaway scripts, not access control. Accounts are the first thing real records would need.
+- **One API instance.** Rate-limit counters are in memory and reset on restart.
