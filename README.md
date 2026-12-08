@@ -68,3 +68,7 @@ so they refuse to run unless its name ends in `_test`.
 
 Tables are created by numbered files in `backend/internal/store/migrations/`, applied once
 each in order. To change the schema, add a new file; never edit one that has been applied.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).
