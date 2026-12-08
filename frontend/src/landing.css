@@ -1,0 +1,433 @@
+/* The front page: "blueprint at night". Deep navy drafting sheet, amber lines, motion that explains the product.
+   Every animation has a still, finished state, so "reduce motion" shows the complete picture. */
+.landing {
+  --night: #0b1626;
+  --night-2: #12233b;
+  --paper: #e9eef6;
+  --paper-dim: #aebbd0;
+  --amber: #f2b84b;
+  --line: rgba(255, 255, 255, 0.14);
+  background: var(--night);
+  color: var(--paper);
+  min-height: 100vh;
+}
+
+.landing a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ---- header over the hero ---- */
+.landing-header {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 5;
+}
+
+.landing-header__inner {
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.25rem 1.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.wordmark--light {
+  color: #fff;
+}
+
+.landing-header nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.landing-link {
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  color: var(--paper-dim);
+  font-weight: 500;
+  transition: color 0.2s, background 0.2s;
+}
+
+.landing-link:hover,
+.landing-link:focus-visible {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.landing-link--cta {
+  color: #1b1300;
+  background: var(--amber);
+  font-weight: 700;
+}
+
+.landing-link--cta:hover,
+.landing-link--cta:focus-visible {
+  color: #1b1300;
+  background: #ffcc66;
+}
+
+.landing :focus-visible {
+  outline: 3px solid var(--amber);
+  outline-offset: 3px;
+}
+
+/* ---- hero ---- */
+.hero {
+  --px: 70%;
+  --py: 30%;
+  position: relative;
+  overflow: hidden;
+  padding: 7.5rem 1.25rem 4rem;
+  background:
+    radial-gradient(40rem 28rem at var(--px) var(--py), rgba(242, 184, 75, 0.16), transparent 60%),
+    linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 44px 44px,
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 44px 44px,
+    linear-gradient(180deg, var(--night), var(--night-2));
+}
+
+/* fades the grid out toward the bottom so the page flows on */
+.hero::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 9rem;
+  background: linear-gradient(180deg, transparent, var(--night));
+  pointer-events: none;
+}
+
+.hero__inner {
+  position: relative;
+  z-index: 1;
+  max-width: 72rem;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 3rem;
+  align-items: center;
+}
+
+.hero__eyebrow {
+  display: inline-block;
+  margin: 0 0 1rem;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid rgba(242, 184, 75, 0.5);
+  border-radius: 999px;
+  color: var(--amber);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.hero__title {
+  margin: 0 0 1.25rem;
+  font-size: clamp(2.2rem, 5.2vw, 3.9rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  color: #fff;
+}
+
+.hero__accent {
+  background: linear-gradient(100deg, #ffd98a, var(--amber) 50%, #ff9f43);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.hero__lede {
+  max-width: 34rem;
+  margin: 0 0 1.75rem;
+  color: var(--paper-dim);
+  font-size: 1.1rem;
+  line-height: 1.6;
+}
+
+.hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.9rem;
+  margin-bottom: 1.75rem;
+}
+
+.btn-glow,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 3rem;
+  padding: 0.75rem 1.5rem;
+  border-radius: 999px;
+  font-weight: 700;
+  transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+}
+
+.btn-glow {
+  color: #1b1300;
+  background: linear-gradient(120deg, #ffd98a, var(--amber));
+  box-shadow: 0 0 0 0 rgba(242, 184, 75, 0.6), 0 8px 24px rgba(242, 184, 75, 0.25);
+  animation: glow-pulse 3s ease-out 2.5s infinite;
+}
+
+.btn-glow:hover,
+.btn-glow:focus-visible {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 32px rgba(242, 184, 75, 0.45);
+}
+
+.btn-ghost {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #fff;
+}
+
+.btn-ghost:hover,
+.btn-ghost:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateY(-2px);
+}
+
+.hero__promises {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--paper-dim);
+  font-size: 0.92rem;
+}
+
+.hero__promises li::before {
+  content: '';
+  display: inline-block;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 10px rgba(242, 184, 75, 0.8);
+}
+
+/* the copy rises in, one piece after another */
+.hero__copy > * {
+  animation: rise-in 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.hero__copy > :nth-child(1) { animation-delay: 0.05s; }
+.hero__copy > :nth-child(2) { animation-delay: 0.15s; }
+.hero__copy > :nth-child(3) { animation-delay: 0.3s; }
+.hero__copy > :nth-child(4) { animation-delay: 0.45s; }
+.hero__copy > :nth-child(5) { animation-delay: 0.6s; }
+
+/* ---- the scene ---- */
+.scene {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+  font-family: ui-monospace, 'Cascadia Mono', 'SF Mono', Consolas, monospace;
+}
+
+.scene__caption {
+  fill: var(--paper-dim);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+}
+
+.doc__sheet {
+  fill: #f6f4ee;
+  stroke: rgba(255, 255, 255, 0.5);
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.4));
+}
+.doc__bar,
+.doc__bar-fill {
+  fill: #1f3a5f;
+}
+.doc__title {
+  fill: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+}
+.doc__line {
+  fill: #cfd5df;
+}
+.doc__qty {
+  fill: #1c2230;
+  font-size: 34px;
+  font-weight: 700;
+}
+.doc__unit {
+  fill: #5b6475;
+  font-size: 11px;
+}
+.doc--differs .doc__sheet {
+  stroke: var(--amber);
+  stroke-width: 2;
+  animation: sheet-alert 3.2s ease-in-out 2.6s infinite;
+}
+.doc--differs .doc__qty {
+  fill: #b86e00;
+}
+.doc__pulse {
+  fill: var(--amber);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: dot-pulse 1.8s ease-out 2.6s infinite;
+}
+
+.doc-in {
+  animation: rise-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0s) both;
+}
+.doc-float {
+  animation: drift 7s ease-in-out calc(var(--f, 0s) + 1.5s) infinite;
+}
+
+.scene__thread,
+.scene__flow {
+  fill: none;
+  stroke-linecap: round;
+}
+.scene__thread {
+  stroke: rgba(255, 255, 255, 0.3);
+  stroke-width: 1.5;
+  stroke-dasharray: 1;
+  animation: draw 0.9s ease-out var(--d, 1s) both;
+}
+.scene__flow {
+  stroke: var(--amber);
+  stroke-width: 2.5;
+  stroke-dasharray: 0.03 0.09;
+  animation: flow 2.4s linear calc(var(--d, 1s) + 0.9s) infinite, fade-in 0.6s ease-out calc(var(--d, 1s) + 0.9s) both;
+}
+
+.scene__node {
+  animation: pop-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.3) 1.6s both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.scene__halo {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: breathe 3.6s ease-in-out 2.3s infinite;
+}
+.scene__ring {
+  fill: none;
+  stroke: var(--amber);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 6;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: spin 18s linear infinite;
+}
+.scene__core {
+  fill: #12233b;
+  stroke: var(--amber);
+  stroke-width: 2;
+}
+.scene__node-label {
+  fill: #fff;
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.scene__node-sub {
+  fill: var(--amber);
+  font-size: 8px;
+}
+
+.scene__chip {
+  animation: pop-in 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.3) 3.1s both;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.scene__chip rect {
+  fill: #2a1f05;
+  stroke: var(--amber);
+  stroke-width: 1.5;
+}
+.scene__chip-title {
+  fill: var(--amber);
+  font-size: 15px;
+  font-weight: 700;
+}
+.scene__chip-sub {
+  fill: #e9d9b0;
+  font-size: 11px;
+}
+
+/* ---- footer ---- */
+.landing-footer {
+  padding: 2.5rem 1.25rem 3rem;
+  text-align: center;
+  color: var(--paper-dim);
+  font-size: 0.9rem;
+  border-top: 1px solid var(--line);
+}
+.landing-footer p {
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+/* ---- motion ---- */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(18px); }
+}
+@keyframes pop-in {
+  from { opacity: 0; transform: scale(0.7); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+}
+@keyframes draw {
+  from { stroke-dashoffset: 1; }
+}
+@keyframes flow {
+  to { stroke-dashoffset: -1; }
+}
+@keyframes drift {
+  50% { transform: translateY(-5px); }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes breathe {
+  50% { transform: scale(1.12); opacity: 0.8; }
+}
+@keyframes dot-pulse {
+  0% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(3.2); opacity: 0; }
+}
+@keyframes sheet-alert {
+  50% { stroke-width: 3.5; }
+}
+@keyframes glow-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(242, 184, 75, 0.55), 0 8px 24px rgba(242, 184, 75, 0.25); }
+  70%, 100% { box-shadow: 0 0 0 16px rgba(242, 184, 75, 0), 0 8px 24px rgba(242, 184, 75, 0.25); }
+}
+
+/* People who ask their system for less motion get the finished picture, standing still. */
+@media (prefers-reduced-motion: reduce) {
+  .landing *,
+  .landing *::before,
+  .landing *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---- phones and tablets ---- */
+@media (max-width: 56rem) {
+  .hero {
+    padding-top: 6rem;
+  }
+  .hero__inner {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem;
+  }
+  .landing-link:not(.landing-link--cta) {
+    display: none;
+  }
+}

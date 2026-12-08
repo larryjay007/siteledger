@@ -9,7 +9,7 @@ export function AppLayout() {
     <>
       <header className="app-header">
         <div className="container app-header__inner">
-          <Link to="/projects" className="wordmark">
+          <Link to="/" className="wordmark">
             {APP_NAME}
           </Link>
           <nav aria-label="Main">
