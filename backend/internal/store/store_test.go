@@ -826,3 +826,158 @@ func TestMatchDecisions(t *testing.T) {
 		t.Errorf("malformed project id listing = %v, %v; want empty and no error", list, err)
 	}
 }
+
+func finding(fp, summary, priority string, expected, actual, diff *string) Finding {
+	return Finding{
+		TransactionKey: "po:B", TransactionLabel: "PO-B", Fingerprint: fp, Kind: "quantity_mismatch", Priority: priority,
+		Summary: summary, Material: "12mm rebar", Unit: "lengths", Expected: expected, Actual: actual, Difference: diff,
+		Evidence: json.RawMessage(`[{"documentId":"d1","page":1,"excerpt":"92 lengths","field":"quantity","value":"92"}]`),
+	}
+}
+
+func eventTypes(t *testing.T, s *Store, project, id string) []string {
+	t.Helper()
+	_, events, err := s.GetDiscrepancy(context.Background(), project, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for _, e := range events {
+		out = append(out, e.EventType)
+	}
+	return out
+}
+
+func TestDiscrepanciesKeepAPersonsStatusWhenTheDataIsReread(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	other, _ := s.CreateProject(ctx, "Other", "")
+	str := func(v string) *string { return &v }
+
+	// First run: recorded as needs_review, with a "detected" line in the history.
+	got, err := s.SyncDiscrepancies(ctx, p.ID, []Finding{finding("fp1", "8 lengths differ", "high", str("92"), str("100"), str("8"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Status != StatusNeedsReview || !got[0].Active || *got[0].Difference != "8.0000" {
+		t.Fatalf("first run = %+v", got)
+	}
+	id := got[0].ID
+	if types := eventTypes(t, s, p.ID, id); len(types) != 1 || types[0] != "detected" {
+		t.Fatalf("events = %v", types)
+	}
+
+	// A person decides.
+	if _, err := s.SetDiscrepancyStatus(ctx, p.ID, id, StatusUnderInvestigation, "  asked the storekeeper  "); err != nil {
+		t.Fatal(err)
+	}
+
+	// The same finding again, the same figures written differently ("8" is "8.0000"): nothing
+	// changes and nothing is added to the history.
+	got, err = s.SyncDiscrepancies(ctx, p.ID, []Finding{finding("fp1", "8 lengths differ", "high", str("92.0"), str("100"), str("8"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != id || got[0].Status != StatusUnderInvestigation {
+		t.Fatalf("second run = %+v", got)
+	}
+	if types := eventTypes(t, s, p.ID, id); len(types) != 2 {
+		t.Errorf("an unchanged re-run added history: %v", types)
+	}
+
+	// The figures change: the facts are refreshed, the status is NOT, and the old summary is kept in the history.
+	got, _ = s.SyncDiscrepancies(ctx, p.ID, []Finding{finding("fp1", "5 lengths differ", "medium", str("95"), str("100"), str("5"))})
+	if got[0].Status != StatusUnderInvestigation || got[0].Summary != "5 lengths differ" || got[0].Priority != "medium" || *got[0].Difference != "5.0000" {
+		t.Fatalf("after the figures changed = %+v", got[0])
+	}
+	_, events, _ := s.GetDiscrepancy(ctx, p.ID, id)
+	last := events[len(events)-1]
+	if last.EventType != "data_changed" || !strings.Contains(last.Note, "8 lengths differ") {
+		t.Errorf("last event = %+v", last)
+	}
+
+	// The finding goes away: it is kept, inactive, status intact, with a line in the history.
+	got, _ = s.SyncDiscrepancies(ctx, p.ID, nil)
+	if len(got) != 1 || got[0].Active || got[0].Status != StatusUnderInvestigation {
+		t.Fatalf("after it went away = %+v", got)
+	}
+	// Running again while it is still gone adds nothing.
+	_, _ = s.SyncDiscrepancies(ctx, p.ID, nil)
+	if types := eventTypes(t, s, p.ID, id); types[len(types)-1] != "no_longer_found" || len(types) != 4 {
+		t.Errorf("events = %v", types)
+	}
+
+	// It comes back: active again, and the person's status is still there.
+	got, _ = s.SyncDiscrepancies(ctx, p.ID, []Finding{finding("fp1", "5 lengths differ", "medium", str("95"), str("100"), str("5"))})
+	if !got[0].Active || got[0].Status != StatusUnderInvestigation {
+		t.Fatalf("after it came back = %+v", got[0])
+	}
+	if types := eventTypes(t, s, p.ID, id); types[len(types)-1] != "found_again" {
+		t.Errorf("events = %v", types)
+	}
+
+	// The same fingerprint twice in one run is one discrepancy.
+	got, _ = s.SyncDiscrepancies(ctx, p.ID, []Finding{finding("fp2", "x", "low", nil, nil, nil), finding("fp2", "x", "low", nil, nil, nil)})
+	if len(got) != 2 {
+		t.Errorf("duplicate fingerprint made %d rows", len(got))
+	}
+	// A finding with no figures (a missing document) keeps them null, not zero.
+	for _, d := range got {
+		if d.Fingerprint == "fp2" && (d.Expected != nil || d.Actual != nil || d.Difference != nil) {
+			t.Errorf("missing figures became values: %+v", d)
+		}
+	}
+
+	// The history shows the person's words, in order.
+	_, events, _ = s.GetDiscrepancy(ctx, p.ID, id)
+	var said *DiscrepancyEvent
+	for i := range events {
+		if events[i].EventType == "status_changed" {
+			said = &events[i]
+		}
+	}
+	if said == nil || *said.FromStatus != StatusNeedsReview || *said.ToStatus != StatusUnderInvestigation || said.Note != "asked the storekeeper" {
+		t.Errorf("status event = %+v", said)
+	}
+
+	// Notes do not change the status.
+	if err := s.AddDiscrepancyNote(ctx, p.ID, id, "Delivery driver says 8 lengths were left at the gate."); err != nil {
+		t.Fatal(err)
+	}
+	d, events, _ := s.GetDiscrepancy(ctx, p.ID, id)
+	if d.Status != StatusUnderInvestigation || events[len(events)-1].EventType != "note" {
+		t.Errorf("after a note: %+v / %+v", d, events[len(events)-1])
+	}
+
+	// Refusals.
+	if _, err := s.SetDiscrepancyStatus(ctx, p.ID, id, StatusUnderInvestigation, ""); !errors.Is(err, ErrNoChange) {
+		t.Errorf("same status: %v", err)
+	}
+	if _, err := s.SetDiscrepancyStatus(ctx, p.ID, id, "fraud", ""); !errors.Is(err, ErrBadStatus) {
+		t.Errorf("bad status: %v", err)
+	}
+	if err := s.AddDiscrepancyNote(ctx, p.ID, id, "   "); !errors.Is(err, ErrEmptyNote) {
+		t.Errorf("empty note: %v", err)
+	}
+	// Another project, a malformed id or project: not found, and nothing changes.
+	if _, err := s.SetDiscrepancyStatus(ctx, other.ID, id, StatusResolved, ""); !errors.Is(err, ErrNotFound) {
+		t.Errorf("another project's discrepancy: %v", err)
+	}
+	if err := s.AddDiscrepancyNote(ctx, other.ID, id, "hi"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("note on another project's discrepancy: %v", err)
+	}
+	if _, _, err := s.GetDiscrepancy(ctx, p.ID, "nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("malformed id: %v", err)
+	}
+	if _, err := s.SyncDiscrepancies(ctx, "nope", nil); !errors.Is(err, ErrNotFound) {
+		t.Errorf("malformed project: %v", err)
+	}
+	if list, _ := s.ListDiscrepancies(ctx, other.ID); len(list) != 0 {
+		t.Errorf("another project sees %d discrepancies", len(list))
+	}
+	if d, _, _ := s.GetDiscrepancy(ctx, p.ID, id); d.Status != StatusUnderInvestigation {
+		t.Errorf("a refused change altered the status to %s", d.Status)
+	}
+}

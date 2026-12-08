@@ -13,20 +13,15 @@ Three ideas drive the design:
 ```mermaid
 erDiagram
   projects ||--o{ documents : has
-  projects ||--o{ transactions : has
+  projects ||--o{ match_decisions : "person's answers"
+  documents ||--o{ match_decisions : about
   documents ||--o{ document_pages : "text per page"
   documents ||--o{ extractions : "model runs (immutable)"
   documents ||--o{ document_fields : "header values"
   documents ||--o{ line_items : "material rows"
   documents }o--o| documents : "duplicate_of"
-  transactions ||--o{ transaction_documents : groups
-  documents ||--o{ transaction_documents : "belongs to"
-  transactions ||--o{ item_links : aligns
-  line_items ||--o{ item_links : "linked by"
-  transactions ||--o{ discrepancies : has
-  discrepancies ||--o{ discrepancy_evidence : "proved by"
+  projects ||--o{ discrepancies : "findings (purchases are derived, not stored)"
   discrepancies ||--o{ discrepancy_events : "history (append-only)"
-  projects ||--o{ activity : logs
 ```
 
 ## Tables
@@ -76,24 +71,40 @@ Consequence for later stages: a discrepancy identifies its purchase by this key,
 foreign key to a stored group. (The sentence below about one invoice covering several orders
 is still a design goal; the matcher currently places a document in one purchase.)
 
-**`item_links`**: aligns line items across the documents of a transaction.
-`transaction_id`, `group_key` (the material), `line_item_id`, `state`. Reconciliation sums
-quantities per `group_key`.
+**Decision (Stage 8): findings are recomputed, a person's decisions are stored.** Same
+reasoning as the purchases: what the reconciler finds is a function of the confirmed
+documents, so it is worked out again on every request. A row in `discrepancies` exists so a
+person's status and notes have something to attach to, and so the evidence is kept as it was
+last seen.
 
-**`discrepancies`**: `transaction_id`, `kind`, `priority` (`low`, `medium`, `high`),
+**`discrepancies`** (migration 0006): `project_id`, `transaction_key` and `transaction_label`
+(the purchase, as the matcher names it), `kind`, `priority` (`low`, `medium`, `high`),
 `status` (default `needs_review`; `under_investigation`, `explained`, `resolved`,
-`unable_to_determine`), `summary`, `expected`, `actual`, `difference`, `unit`, `details`
-(jsonb), `fingerprint`, `detected_at`, `updated_at`. **`UNIQUE (transaction_id, fingerprint)`**
-makes re-running reconciliation safe. Kinds: `quantity_mismatch`, `price_mismatch`,
-`amount_mismatch`, `missing_document`, `possible_duplicate`, `conflicting_reference`.
+`unable_to_determine`), `summary`, `material`, `unit`, `expected`, `actual`, `difference`
+(NUMERIC, null when a finding has no figures, never zero), `evidence` (jsonb: document, line
+item, page, quoted text, field, value), `active`, `detected_at`, `last_seen_at`, `updated_at`.
+**`UNIQUE (project_id, fingerprint)`** makes re-running reconciliation safe. Re-running:
 
-**`discrepancy_evidence`**: `discrepancy_id`, `document_id`, `line_item_id` (nullable),
-`field_name`, `page`, `excerpt`, `value`. This is what "show me the evidence" reads.
+- a new finding is inserted as `needs_review`;
+- a known one has its facts refreshed and its **status left alone**;
+- one that is no longer produced is kept and marked `active = false` (a correction can make
+  a finding go away; the notes and history must not);
+- one that comes back becomes active again with its old status.
 
-**`discrepancy_events`**: append-only history: `event_type`, `from_status`, `to_status`,
+Kinds: `quantity_mismatch`, `price_mismatch`, `amount_mismatch`, `missing_document`,
+`possible_duplicate`, `conflicting_reference` (the CHECK lists all six; the reconciler
+currently produces the first, second, fourth and fifth).
+
+**`discrepancy_events`**: append-only history: `event_type` (`detected`, `status_changed`,
+`note`, `data_changed`, `no_longer_found`, `found_again`), `from_status`, `to_status`,
 `note`, `created_at`. The current status lives on the discrepancy; the history lives here.
+When the figures change, the old summary is written into the event, so what was once shown
+is never lost.
 
-**`activity`**: `project_id`, `kind`, `ref_id`, `message`, `created_at`. Feeds "recent activity".
+There is no separate evidence table and no `activity` table. The evidence is a snapshot on
+the discrepancy, and the dashboard's "recent activity" is a query over `discrepancy_events`.
+There is no `item_links` table either: alignment of rows across documents is computed by the
+reconciler.
 
 **`schema_migrations`**: `version`, `applied_at`.
 
@@ -104,8 +115,8 @@ makes re-running reconciliation safe. Kinds: `quantity_mismatch`, `price_mismatc
 - Confirmed state is not a boolean: `suggested`, `confirmed` and `rejected` are three states,
   so a rejected match is remembered and not suggested again.
 - Money and quantity: `NUMERIC`, read into `math/big.Rat` in Go. No floating point.
-- Indexes on `documents(project_id)`, `documents(sha256)`, `transaction_documents(document_id)`,
-  `discrepancies(transaction_id, status)`, `activity(project_id, created_at DESC)`.
+- Indexes on `documents(project_id)`, `documents(sha256)`,
+  `discrepancies(project_id, status)`, `discrepancy_events(discrepancy_id, created_at)`.
 
 ## Not in the MVP
 
