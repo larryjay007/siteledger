@@ -792,3 +792,204 @@
   .slide { grid-template-columns: minmax(0, 1fr); }
   .carousel__slide { flex-basis: 100%; }
 }
+
+/* ---- try it yourself ---- */
+.play {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  gap: 1.5rem;
+  align-items: stretch;
+}
+.play__controls,
+.play__result {
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+}
+.play__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+.chip {
+  min-height: 2.5rem;
+  padding: 0.4rem 0.9rem;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #fff;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+.chip:hover,
+.chip:focus-visible {
+  background: rgba(242, 184, 75, 0.18);
+  border-color: var(--amber);
+}
+.play__field {
+  display: grid;
+  grid-template-columns: 8rem auto 3.5rem;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+.play__field label {
+  color: var(--paper);
+  font-weight: 600;
+}
+.play__unit {
+  color: var(--paper-dim);
+  font-size: 0.85rem;
+}
+.stepper {
+  display: flex;
+  align-items: stretch;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.25);
+}
+.stepper button {
+  width: 2.75rem;
+  min-height: 2.75rem;
+  border: 0;
+  background: transparent;
+  color: var(--amber);
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+.stepper button:hover,
+.stepper button:focus-visible {
+  background: rgba(242, 184, 75, 0.18);
+}
+.stepper input,
+.play__date {
+  width: 6rem;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font: inherit;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 1.1rem;
+  text-align: center;
+}
+.stepper input[aria-invalid='true'] {
+  background: rgba(255, 123, 114, 0.25);
+}
+.play__date {
+  grid-column: span 2;
+  width: auto;
+  padding: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 10px;
+  text-align: left;
+  color-scheme: dark;
+}
+.play__problem {
+  margin: 0.5rem 0 0;
+  color: #ffb4ae;
+  font-size: 0.9rem;
+}
+
+.play__result {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  gap: 1.25rem;
+  border-left-width: 6px;
+  transition: border-color 0.4s, opacity 0.3s;
+}
+.play__result--ok { border-left-color: #4fbf80; }
+.play__result--warn { border-left-color: var(--amber); }
+.play__result--bad { border-left-color: #ff7b72; }
+.play__result.is-busy { opacity: 0.8; }
+
+.play__bars {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  height: 11rem;
+}
+.play__bar {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 0.35rem;
+  text-align: center;
+  min-height: 0;
+}
+.play__bar-value {
+  color: #fff;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-weight: 700;
+}
+.play__bar-track {
+  display: flex;
+  align-items: flex-end;
+  min-height: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+}
+.play__bar-fill {
+  width: 100%;
+  min-height: 3px;
+  border-radius: 6px 6px 0 0;
+  background: #6f8fbd;
+  transition-property: height, background;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.play__bar-fill.is-flag {
+  background: var(--amber);
+}
+.play__bar-label {
+  color: var(--paper-dim);
+  font-size: 0.8rem;
+}
+
+.play__status {
+  margin: 0 0 0.4rem;
+  color: #fff;
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+.play__summary {
+  margin: 0 0 0.75rem;
+  color: var(--paper-dim);
+  line-height: 1.55;
+}
+.play__figure {
+  margin: 0 0 0.75rem;
+  color: var(--paper-dim);
+}
+.play__figure span {
+  color: var(--amber);
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 2rem;
+  font-weight: 700;
+}
+.play__evidence {
+  margin: 0 0 0.75rem;
+  padding-left: 1.1rem;
+  color: var(--paper-dim);
+  font-size: 0.88rem;
+}
+.play__evidence q {
+  color: #e9d9b0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+.play__note {
+  margin: 0.5rem 0 0;
+  color: var(--paper-dim);
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.play__failure {
+  color: #ffb4ae;
+}
+
+@media (max-width: 56rem) {
+  .play { grid-template-columns: minmax(0, 1fr); }
+  .play__field { grid-template-columns: 6.5rem auto; }
+  .play__unit { display: none; }
+}

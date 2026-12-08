@@ -1,4 +1,5 @@
 import { Carousel } from './Carousel'
+import { Playground } from './Playground'
 import { ConfirmArt, ReadArt, ReconcileArt, ReviewArt, UploadArt } from './Illustrations'
 import { useReveal } from '../../lib/useReveal'
 
@@ -73,6 +74,7 @@ const CASES = [
 export function LandingSections() {
   const [howRef, howSeen] = useReveal<HTMLElement>(0.15)
   const [casesRef, casesSeen] = useReveal<HTMLElement>(0.15)
+  const [playRef, playSeen] = useReveal<HTMLElement>(0.15)
   return (
     <>
       <section id="how" className={`band reveal${howSeen ? ' is-in' : ''}`} ref={howRef}>
@@ -80,6 +82,14 @@ export function LandingSections() {
           <p className="band__eyebrow">How it works</p>
           <h2 className="band__title">From a pile of PDFs to a clear list of differences</h2>
           <Carousel label="How SiteLedger works, in five steps" slides={HOW} />
+        </div>
+      </section>
+
+      <section id="try" className={`band reveal${playSeen ? ' is-in' : ''}`} ref={playRef}>
+        <div className="band__inner">
+          <p className="band__eyebrow">Try it yourself</p>
+          <h2 className="band__title">Change a number. Watch the engine react.</h2>
+          <Playground />
         </div>
       </section>
 
