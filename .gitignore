@@ -1,0 +1,26 @@
+# Secrets and local configuration. Never commit these.
+.env
+.env.*
+!.env.example
+.local/
+
+# Uploaded files and generated data
+backend/storage/
+*.log
+
+# Go
+backend/bin/
+*.exe
+*.test
+*.out
+
+# Node
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Editors and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
