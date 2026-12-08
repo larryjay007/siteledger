@@ -40,6 +40,15 @@ type DocumentStore interface {
 	SaveDocumentText(ctx context.Context, id string, pages []string) (store.Document, error)
 	MarkDocumentFailed(ctx context.Context, id, message string) (store.Document, error)
 	ListPages(ctx context.Context, projectID, documentID string) ([]store.Page, error)
+
+	// Review: what a person does with what was read.
+	SetField(ctx context.Context, projectID, documentID, name, value, normalized string) error
+	ClearField(ctx context.Context, projectID, documentID, name string) error
+	UpdateLineItem(ctx context.Context, projectID, documentID, itemID string, e store.LineItemEdit) error
+	AddLineItem(ctx context.Context, projectID, documentID string, e store.LineItemEdit) error
+	DeleteLineItem(ctx context.Context, projectID, documentID, itemID string) error
+	SetDocumentType(ctx context.Context, projectID, documentID, docType string) error
+	VerifyDocument(ctx context.Context, projectID, documentID string) (store.Document, error)
 }
 
 // uploadDocument accepts one PDF per request, as a multipart form with a field "file".

@@ -32,6 +32,13 @@ type fakeDocuments struct {
 	listErr error
 	saveErr error
 	pages   []string
+
+	// What the review handlers asked of the store.
+	calls     []string
+	lastValue string
+	lastNorm  string
+	lastEdit  store.LineItemEdit
+	reviewErr error
 }
 
 func (f *fakeDocuments) AddDocument(_ context.Context, n store.NewDocument) (store.Document, error) {

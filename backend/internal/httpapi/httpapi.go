@@ -73,6 +73,12 @@ func NewRouter(deps Deps) http.Handler {
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/file", h.downloadDocument)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/pages", h.listPages)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/extraction", h.getExtraction)
+			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/fields/{name}", h.setField)
+			mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/line-items", h.addLineItem)
+			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/line-items/{itemId}", h.updateLineItem)
+			mux.HandleFunc("DELETE /api/projects/{id}/documents/{docId}/line-items/{itemId}", h.deleteLineItem)
+			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/type", h.setDocumentType)
+			mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/verify", h.verifyDocument)
 			if deps.Jobs != nil {
 				mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/extract", h.extractDocument)
 			}
