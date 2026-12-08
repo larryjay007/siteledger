@@ -1164,3 +1164,12 @@ a {
     padding: var(--space-2) 0;
   }
 }
+
+/* Shown while a free host wakes its server up. */
+.wake-notice {
+  background: #fff4d6;
+  border-bottom: 1px solid var(--highlight, #f2b84b);
+  color: #4a3a00;
+  padding: 0.6rem 0;
+  font-size: 0.95rem;
+}

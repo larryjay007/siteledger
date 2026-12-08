@@ -15,8 +15,17 @@ import type {
   Reconciliation,
   ProjectList,
 } from '../types/api'
+import { API_IS_REMOTE, apiUrl } from './base'
+import { beginWaiting, endWaiting } from './wake'
 
-const UNREACHABLE = 'Cannot reach the server. Check that it is running.'
+const UNREACHABLE = API_IS_REMOTE
+  ? 'Cannot reach the server. If it has been idle it may still be waking up: wait a minute and try again.'
+  : 'Cannot reach the server. Check that it is running.'
+
+/** A hosted free server can take about a minute to wake up: reads are retried for up to this long. */
+const WAKE_ATTEMPTS = 14
+const WAKE_PAUSE_MS = 5000
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** An error from the API, with the HTTP status (0 when the server could not be reached). */
 export class ApiError extends Error {
@@ -38,22 +47,39 @@ export class ApiError extends Error {
  * message is used as it is.
  */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let response: Response
+  // Only reads are repeated: repeating a write could save it twice. Without a remote host there is
+  // nothing to wake, so nothing is repeated.
+  const isRead = (init?.method ?? 'GET') === 'GET'
+  const attempts = API_IS_REMOTE && isRead ? WAKE_ATTEMPTS : 1
+  let waiting = false
   try {
-    response = await fetch(path, init)
-  } catch {
-    throw new ApiError(UNREACHABLE, 0)
-  }
-
-  if (!response.ok) {
-    // 502, 503 and 504 come from a gateway or proxy that could not reach the real
-    // server behind it. To the person using the app that is the same as "server is down".
-    if (response.status === 502 || response.status === 503 || response.status === 504) {
-      throw new ApiError(UNREACHABLE, response.status)
+    for (let attempt = 1; ; attempt++) {
+      let response: Response | undefined
+      try {
+        response = await fetch(apiUrl(path), init)
+      } catch {
+        response = undefined
+      }
+      // No answer, or 502/503/504 from the host's front door, means the server is not up (yet).
+      if (response === undefined || response.status === 502 || response.status === 503 || response.status === 504) {
+        if (attempt < attempts) {
+          if (!waiting) {
+            waiting = true
+            beginWaiting()
+          }
+          await sleep(WAKE_PAUSE_MS)
+          continue
+        }
+        throw new ApiError(UNREACHABLE, response?.status ?? 0)
+      }
+      if (!response.ok) {
+        throw new ApiError(await errorMessage(response), response.status)
+      }
+      return (await response.json()) as T
     }
-    throw new ApiError(await errorMessage(response), response.status)
+  } finally {
+    if (waiting) endWaiting()
   }
-  return (await response.json()) as T
 }
 
 /** The message to show for anything that went wrong. */
@@ -102,7 +128,7 @@ export async function listDocuments(projectId: string): Promise<DocumentRecord[]
 
 /** Where the original PDF can be opened. */
 export function documentFileUrl(projectId: string, documentId: string): string {
-  return `/api/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(documentId)}/file`
+  return apiUrl(`/api/projects/${encodeURIComponent(projectId)}/documents/${encodeURIComponent(documentId)}/file`)
 }
 
 /**
@@ -119,7 +145,7 @@ export function uploadDocument(
 ): Promise<DocumentRecord> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', `/api/projects/${encodeURIComponent(projectId)}/documents`)
+    xhr.open('POST', apiUrl(`/api/projects/${encodeURIComponent(projectId)}/documents`))
     xhr.responseType = 'json'
 
     xhr.upload.onprogress = (event) => {

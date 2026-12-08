@@ -15,18 +15,23 @@ export function ServerStatus() {
   useEffect(() => {
     // If the component is removed before the answer arrives, ignore the answer.
     let cancelled = false
-    getHealth()
-      .then((health) => {
-        if (!cancelled) setState({ kind: 'ready', service: health.service })
-      })
-      .catch((error: unknown) => {
-        if (!cancelled) {
-          const message = error instanceof Error ? error.message : 'Something went wrong.'
-          setState({ kind: 'error', message })
-        }
-      })
+    const check = () =>
+      getHealth()
+        .then((health) => {
+          if (!cancelled) setState({ kind: 'ready', service: health.service })
+        })
+        .catch((error: unknown) => {
+          if (!cancelled) {
+            const message = error instanceof Error ? error.message : 'Something went wrong.'
+            setState({ kind: 'error', message })
+          }
+        })
+    void check()
+    // Check again now and then, so the footer notices when the server goes away or comes back.
+    const timer = setInterval(() => void check(), 60_000)
     return () => {
       cancelled = true
+      clearInterval(timer)
     }
   }, [])
 
