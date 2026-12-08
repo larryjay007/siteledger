@@ -26,6 +26,19 @@ type Config struct {
 	// StorageDir is the folder uploaded files are kept in. It must not be inside any
 	// folder that a web server publishes.
 	StorageDir string
+	// StorageBackend is "local" (a folder on the server's disk) or "supabase" (a private Supabase Storage
+	// bucket). It is explicit, never guessed from other settings: a host with an ephemeral disk must not
+	// silently fall back to keeping files there.
+	StorageBackend string
+	// SupabaseURL, SupabaseBucket and SupabaseServiceKey locate the bucket. The service key is a secret
+	// that can read and write every file: never log it or send it to a browser.
+	SupabaseURL        string
+	SupabaseBucket     string
+	SupabaseServiceKey string
+	// AllowedOrigins lists the web addresses (such as https://siteledger.vercel.app) whose pages may call
+	// this API from a browser, comma separated. Empty means no other site may (the pages served by this
+	// same server need no entry).
+	AllowedOrigins []string
 	// StaticDir is the folder holding the built frontend (index.html and assets). Empty means the
 	// server only serves the API.
 	StaticDir string
@@ -48,13 +61,18 @@ func Load() Config {
 func loadFrom(path string) Config {
 	loadDotEnvFile(path)
 	return Config{
-		Port:          getenv("PORT", "8080"),
-		DatabaseURL:   getenv("DATABASE_URL", ""),
-		StorageDir:    getenv("STORAGE_DIR", "storage"),
-		StaticDir:     getenv("STATIC_DIR", ""),
-		PdftotextPath: getenv("PDFTOTEXT_PATH", "pdftotext"),
-		GeminiAPIKey:  getenv("GEMINI_API_KEY", ""),
-		GeminiModel:   getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+		Port:               getenv("PORT", "8080"),
+		DatabaseURL:        getenv("DATABASE_URL", ""),
+		StorageDir:         getenv("STORAGE_DIR", "storage"),
+		StorageBackend:     getenv("STORAGE_BACKEND", "local"),
+		SupabaseURL:        getenv("SUPABASE_URL", ""),
+		SupabaseBucket:     getenv("SUPABASE_BUCKET", "siteledger-docs"),
+		SupabaseServiceKey: getenv("SUPABASE_SERVICE_KEY", ""),
+		AllowedOrigins:     splitList(getenv("ALLOWED_ORIGINS", "")),
+		StaticDir:          getenv("STATIC_DIR", ""),
+		PdftotextPath:      getenv("PDFTOTEXT_PATH", "pdftotext"),
+		GeminiAPIKey:       getenv("GEMINI_API_KEY", ""),
+		GeminiModel:        getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
 	}
 }
 
@@ -120,4 +138,17 @@ func getenv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// splitList turns "a, b ,,c" into ["a" "b" "c"]. A trailing slash is removed from each item, because a
+// browser's Origin header never has one.
+func splitList(s string) []string {
+	var out []string
+	for _, part := range strings.Split(s, ",") {
+		part = strings.TrimRight(strings.TrimSpace(part), "/")
+		if part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
 }

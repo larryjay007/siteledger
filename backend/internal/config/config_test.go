@@ -84,3 +84,14 @@ func TestLoadWithoutAnyFileUsesDefaults(t *testing.T) {
 		t.Errorf("DatabaseURL = %q, want empty when nothing is configured", cfg.DatabaseURL)
 	}
 }
+
+func TestSplitListTrimsAndDropsEmptyItemsAndTrailingSlashes(t *testing.T) {
+	got := splitList(" https://a.vercel.app/ , ,https://b.example,")
+	want := []string{"https://a.vercel.app", "https://b.example"}
+	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("splitList = %q, want %q", got, want)
+	}
+	if len(splitList("")) != 0 {
+		t.Error("an empty setting must give an empty list")
+	}
+}
