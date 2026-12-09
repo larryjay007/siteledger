@@ -204,6 +204,15 @@ export interface Evidence {
 
 export type FindingPriority = 'high' | 'medium' | 'low'
 
+/** A quantity difference in money: difference × the invoice's unit price, exactly, with nothing added. */
+export interface AtStake {
+  amount: string
+  unitPrice: string
+  documentId: string
+  filename: string
+  page: number
+}
+
 export interface Finding {
   kind: string
   priority: FindingPriority
@@ -216,6 +225,8 @@ export interface Finding {
   difference: string | null
   fingerprint: string
   evidence: Evidence[]
+  /** What a quantity billed but not recorded as received comes to at the invoice's own unit price; null otherwise. */
+  atStake: AtStake | null
   /** The saved record a person can act on; empty when findings are not being recorded. */
   discrepancyId: string
   status: DiscrepancyStatus | ''

@@ -1477,3 +1477,8 @@ button:not(:disabled):active {
 .notice .button {
   flex: 0 0 auto;
 }
+
+.finding__amount {
+  margin: var(--space-2) 0;
+  color: var(--ink);
+}

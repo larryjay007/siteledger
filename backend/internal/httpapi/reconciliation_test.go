@@ -688,3 +688,53 @@ func TestTheServersClockDecidesWhetherAPromisedBalanceIsOverdue(t *testing.T) {
 		}
 	}
 }
+
+// What the difference comes to is shown with the invoice it is priced from; and it is worked out for the
+// page, not recorded: the stored finding (its summary, figures and evidence) is unchanged by it, so a
+// person's history on a finding does not gain a "figures changed" line just because the page learned
+// to show an amount.
+func TestTheEightLengthsComeToTheInvoicesPriceAndNothingStoredChanges(t *testing.T) {
+	docs, ext := purchaseB("verified")
+	// The invoice prints a unit price on its row.
+	inv := ext["inv"]
+	inv.Items[0].UnitPrice = ptr("9500.0000")
+	ext["inv"] = inv
+
+	p := reconcileFixture(docs, ext).Purchases[0]
+	var f *findingView
+	for i := range p.Findings {
+		if p.Findings[i].Kind == "quantity_mismatch" {
+			f = &p.Findings[i]
+		}
+	}
+	if f == nil || f.AtStake == nil {
+		t.Fatalf("the finding should carry an amount: %+v", p.Findings)
+	}
+	a := f.AtStake
+	if a.Amount != "76000" || a.UnitPrice != "9500" || a.Filename != "04-inv.pdf" || a.DocumentID != "inv" || a.Page != 1 {
+		t.Errorf("at stake = %+v, want 76000 at 9500 from the invoice, page 1", a)
+	}
+
+	// Stored form: the same as it was without a price.
+	withPrice := findingsToRecord(reconciliationView{Purchases: []purchaseReconciliation{p}})
+	docs2, ext2 := purchaseB("verified")
+	without := findingsToRecord(reconcileFixture(docs2, ext2))
+	if len(withPrice) != len(without) {
+		t.Fatalf("findings recorded: %d with a price, %d without", len(withPrice), len(without))
+	}
+	for i := range withPrice {
+		a, b := withPrice[i], without[i]
+		if a.Summary != b.Summary || a.Fingerprint != b.Fingerprint || string(a.Evidence) != string(b.Evidence) {
+			t.Errorf("a price changed what is stored for the finding:\nwith:    %+v\nwithout: %+v", a, b)
+		}
+	}
+}
+
+func TestNoAmountIsShownWhenTheInvoiceGivesNoPrice(t *testing.T) {
+	docs, ext := purchaseB("verified")
+	for _, f := range reconcileFixture(docs, ext).Purchases[0].Findings {
+		if f.AtStake != nil {
+			t.Errorf("an amount was shown without a price on the invoice: %+v", f.AtStake)
+		}
+	}
+}

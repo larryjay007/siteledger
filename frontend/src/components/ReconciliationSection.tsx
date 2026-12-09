@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { getReconciliation } from '../api/client'
 import { STATUS_LABELS } from '../lib/discrepancyLabels'
 import { documentTypeLabel } from '../lib/documentLabels'
-import { formatDay } from '../lib/format'
+import { formatAmount, formatDay } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 import type { DiscrepancyStatus, DocumentType, Evidence, Finding, PurchaseReconciliation, ReconciliationRow } from '../types/api'
 import { FindingDecision } from './FindingDecision'
@@ -240,6 +240,13 @@ function FindingCard({ projectId, f, onStatusChanged }: { projectId: string; f: 
               {f.unit !== '' && <span className="finding__figure-unit"> {f.unit}</span>}
             </span>
           </span>
+        </p>
+      )}
+      {f.atStake !== null && f.difference !== null && (
+        <p className="finding__amount">
+          At the invoice's own unit price of <strong>{formatAmount(f.atStake.unitPrice)}</strong> (
+          <Link to={`/projects/${projectId}/documents/${f.atStake.documentId}`}>{f.atStake.filename}</Link>, page {f.atStake.page}), {f.difference}{' '}
+          {f.unit} come to <strong>{formatAmount(f.atStake.amount)}</strong>. That is the price times the difference, with nothing else added.
         </p>
       )}
       {f.evidence.length > 0 && (

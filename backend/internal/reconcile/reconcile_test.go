@@ -519,3 +519,135 @@ func TestABalanceWithNoDateHasNoSourceForOne(t *testing.T) {
 		t.Errorf("outstanding = %+v, want 40 with neither a date nor a source for one", r.Outstanding)
 	}
 }
+
+// ---- what a quantity difference comes to in money ----
+
+// B: 100 invoiced, 92 recorded as received, the invoice prices the bar at 9,500.00. The 8 lengths come to
+// 76,000.00, worked out by the program from the printed price, with the invoice named so it can be checked.
+func TestAnInvoicedButNotReceivedQuantityComesToTheInvoicesPrice(t *testing.T) {
+	docs := scenario(t, "B")
+	for i := range docs {
+		if docs[i].Type == inv {
+			docs[i].Items[0].UnitPrice = rat("9500") // the sample invoice prints 9,500.00 for the bar
+		}
+	}
+	r := run(docs)
+	if len(r.Findings) != 1 || r.Findings[0].Kind != QuantityMismatch {
+		t.Fatalf("findings = %v", kinds(r))
+	}
+	a := r.Findings[0].AtStake
+	if a == nil {
+		t.Fatal("the finding should say what the difference comes to")
+	}
+	if !eq(a.UnitPrice, rat("9500")) || !eq(a.Amount, rat("76000")) {
+		t.Errorf("at stake = %v at %v, want 76000 at 9500", a.Amount, a.UnitPrice)
+	}
+	if a.DocumentID != "B/04-invoice.pdf" || a.Filename != "04-invoice.pdf" || a.Page != 1 {
+		t.Errorf("the price should name the invoice and its page: %+v", a)
+	}
+}
+
+func TestTheAmountAtStakeIsExactNotRounded(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	price := func(it Item, p string) Item { it.UnitPrice = rat(p); return it }
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item(bar, "lengths", "100")),
+		doc("i", inv, "I-1", price(item(bar, "lengths", "100.3"), "9.5")),
+	})
+	var a *AtStake
+	for _, f := range r.Findings {
+		if f.Kind == QuantityMismatch {
+			a = f.AtStake
+		}
+	}
+	if a == nil || !eq(a.Amount, rat("2.85")) {
+		t.Errorf("0.3 at 9.5 must be exactly 2.85, got %+v", a)
+	}
+}
+
+func TestNoAmountIsGivenWhenThePriceIsNotOneClearFigure(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	price := func(it Item, p string) Item {
+		if p != "" {
+			it.UnitPrice = rat(p)
+		}
+		return it
+	}
+	atStake := func(r Result) *AtStake {
+		for _, f := range r.Findings {
+			if f.Kind == QuantityMismatch {
+				return f.AtStake
+			}
+		}
+		t.Fatalf("no quantity finding in %v", kinds(r))
+		return nil
+	}
+	base := func(invoices ...Doc) []Doc {
+		return append([]Doc{doc("po", po, "PO-1", item(bar, "lengths", "100")), doc("g", grn, "G-1", item(bar, "lengths", "92"))}, invoices...)
+	}
+	// The invoice prints no unit price.
+	if a := atStake(run(base(doc("i", inv, "I-1", price(item(bar, "lengths", "100"), ""))))); a != nil {
+		t.Errorf("no price printed, yet an amount was given: %+v", a)
+	}
+	// Two invoices for the purchase give different prices: there is no single price to use.
+	two := base(doc("i1", inv, "I-1", price(item(bar, "lengths", "60"), "9500")), doc("i2", inv, "I-2", price(item(bar, "lengths", "40"), "9600")))
+	if a := atStake(run(two)); a != nil {
+		t.Errorf("two different prices, yet an amount was given: %+v", a)
+	}
+	// Two invoices at the same price are one price.
+	same := base(doc("i1", inv, "I-1", price(item(bar, "lengths", "60"), "9500")), doc("i2", inv, "I-2", price(item(bar, "lengths", "40"), "9500")))
+	if a := atStake(run(same)); a == nil || !eq(a.Amount, rat("76000")) {
+		t.Errorf("the same price twice is one price: %+v", a)
+	}
+}
+
+// An amount is only for what was billed and not recorded as received. Other findings carry none.
+func TestOnlyWhatWasBilledButNotReceivedCarriesAnAmount(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	price := func(it Item) Item { it.UnitPrice = rat("9500"); return it }
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item(bar, "lengths", "100")),
+		doc("i", inv, "I-1", price(item(bar, "lengths", "92"))), // billed for less than was received
+	})
+	for _, f := range r.Findings {
+		if f.AtStake != nil {
+			t.Errorf("%s carries an amount, but nothing was billed that was not received: %+v", f.Kind, f.AtStake)
+		}
+	}
+}
+
+// Only the invoice's own price is used. A purchase order may quote a different price; that is not the
+// price billed, and it neither replaces the invoice's price nor makes it unclear.
+func TestOnlyTheInvoicesPriceIsUsedNotThePurchaseOrders(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	price := func(it Item, p string) Item { it.UnitPrice = rat(p); return it }
+	find := func(r Result) *AtStake {
+		for _, f := range r.Findings {
+			if f.Kind == QuantityMismatch {
+				return f.AtStake
+			}
+		}
+		t.Fatalf("no quantity finding in %v", kinds(r))
+		return nil
+	}
+	// The order quotes 9,000; the invoice bills 9,500. The 8 lengths come to 76,000, not 72,000.
+	r := run([]Doc{
+		doc("po", po, "PO-1", price(item(bar, "lengths", "100"), "9000")),
+		doc("g", grn, "G-1", item(bar, "lengths", "92")),
+		doc("i", inv, "I-1", price(item(bar, "lengths", "100"), "9500")),
+	})
+	if a := find(r); a == nil || !eq(a.Amount, rat("76000")) || a.Filename != "i.pdf" && a.DocumentID != "i" {
+		t.Errorf("the invoice's price should be used: %+v", a)
+	}
+	// An order price alone, with the invoice printing none, is no basis for an amount.
+	r = run([]Doc{
+		doc("po", po, "PO-1", price(item(bar, "lengths", "100"), "9000")),
+		doc("g", grn, "G-1", item(bar, "lengths", "92")),
+		doc("i", inv, "I-1", item(bar, "lengths", "100")),
+	})
+	if a := find(r); a != nil {
+		t.Errorf("the order's price must not stand in for the invoice's: %+v", a)
+	}
+}

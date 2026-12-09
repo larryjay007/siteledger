@@ -28,6 +28,16 @@ type evidenceView struct {
 	Value      string `json:"value"`
 }
 
+// atStakeView is what a quantity difference comes to at the invoice's own unit price. It is worked out for
+// the page and never stored with the finding.
+type atStakeView struct {
+	Amount     string `json:"amount"`
+	UnitPrice  string `json:"unitPrice"`
+	DocumentID string `json:"documentId"`
+	Filename   string `json:"filename"`
+	Page       int    `json:"page"`
+}
+
 type findingView struct {
 	Kind        string         `json:"kind"`
 	Priority    string         `json:"priority"`
@@ -39,6 +49,9 @@ type findingView struct {
 	Difference  *string        `json:"difference"`
 	Fingerprint string         `json:"fingerprint"`
 	Evidence    []evidenceView `json:"evidence"`
+	// AtStake is what a quantity billed but not recorded as received comes to at the invoice's own unit
+	// price; null for every other finding, and when the invoices give no single price.
+	AtStake *atStakeView `json:"atStake"`
 	// DiscrepancyID and Status identify the saved record a person can act on; empty when findings are not being recorded.
 	DiscrepancyID string `json:"discrepancyId"`
 	Status        string `json:"status"`
@@ -201,6 +214,9 @@ func toPurchaseView(r reconcile.Result, today time.Time) purchaseReconciliation 
 			Expected: exactText(f.Expected), Actual: exactText(f.Actual), Difference: exactText(f.Difference), Fingerprint: f.Fingerprint, Evidence: []evidenceView{}}
 		for _, e := range f.Evidence {
 			fv.Evidence = append(fv.Evidence, evidenceView{DocumentID: e.DocumentID, Filename: e.Filename, LineItemID: e.LineItemID, Page: e.Page, Excerpt: e.Excerpt, Field: e.Field, Value: e.Value})
+		}
+		if a := f.AtStake; a != nil {
+			fv.AtStake = &atStakeView{Amount: reconcile.Q(a.Amount), UnitPrice: reconcile.Q(a.UnitPrice), DocumentID: a.DocumentID, Filename: a.Filename, Page: a.Page}
 		}
 		v.Findings = append(v.Findings, fv)
 	}

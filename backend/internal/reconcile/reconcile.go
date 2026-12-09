@@ -117,6 +117,19 @@ type Finding struct {
 	Difference  *big.Rat // always positive
 	Fingerprint string   // the same finding gets the same fingerprint on every run
 	Evidence    []Evidence
+	// AtStake is what the difference comes to at the invoice's own unit price. Only a quantity billed
+	// but not recorded as received carries one, and only when the invoices give one clear price.
+	AtStake *AtStake
+}
+
+// AtStake is a quantity difference worked out in money: Amount is the difference times UnitPrice,
+// exactly, with nothing added (no tax, no discount). UnitPrice is printed on the invoice named here.
+type AtStake struct {
+	Amount     *big.Rat
+	UnitPrice  *big.Rat
+	DocumentID string
+	Filename   string
+	Page       int
 }
 
 // Row is one material with its four totals. A nil total means no confirmed document of
@@ -792,7 +805,7 @@ func compare(key string, c *cluster, schedule time.Time, scheduleFrom *Evidence,
 		diff := new(big.Rat).Sub(inv, rec)
 		add(Finding{Kind: QuantityMismatch, Priority: "high", Expected: rec, Actual: inv, Difference: diff, Fingerprint: fp("invoiced-vs-received"),
 			Summary:  fmt.Sprintf("%s %s of %s were invoiced but %s were recorded as received: a difference of %s %s. Needs review.", Q(inv), unit, c.rep, Q(rec), Q(diff), unit),
-			Evidence: evidence(c, "quantity", ReceivingReport, Invoice)})
+			Evidence: evidence(c, "quantity", ReceivingReport, Invoice), AtStake: atStake(c, diff)})
 	case inv != nil && rec != nil && inv.Cmp(rec) < 0:
 		diff := new(big.Rat).Sub(rec, inv)
 		add(Finding{Kind: QuantityMismatch, Priority: "low", Expected: rec, Actual: inv, Difference: diff, Fingerprint: fp("invoiced-vs-received"),
@@ -862,6 +875,33 @@ func orWord(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// atStake works out what a quantity difference comes to at the invoice's own unit price. It answers only
+// when every invoice row for the material that prints a price prints the same one: with two different
+// prices there is no single figure to multiply by, and a guess would be a number the paper does not
+// support. It adds nothing else (no tax, no discount) and says whose price it is.
+func atStake(c *cluster, diff *big.Rat) *AtStake {
+	var first *member
+	for i := range c.members {
+		m := &c.members[i]
+		if m.doc.Type != Invoice || m.item.UnitPrice == nil {
+			continue
+		}
+		if first == nil {
+			first = m
+		} else if first.item.UnitPrice.Cmp(m.item.UnitPrice) != 0 {
+			return nil
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	return &AtStake{
+		Amount:     new(big.Rat).Mul(diff, first.item.UnitPrice),
+		UnitPrice:  new(big.Rat).Set(first.item.UnitPrice),
+		DocumentID: first.doc.ID, Filename: first.doc.Filename, Page: max(first.item.Page, 1),
+	}
 }
 
 func firstPrice(c *cluster, docType string) *member {
