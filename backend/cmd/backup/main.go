@@ -37,7 +37,7 @@ import (
 
 // tables in an order where every table comes after the ones it refers to.
 var tables = []string{"projects", "documents", "document_pages", "extractions", "document_fields", "line_items",
-	"match_decisions", "discrepancies", "discrepancy_events"}
+	"match_decisions", "discrepancies", "discrepancy_events", "investigations"}
 
 // orderBy makes a document that points at an earlier identical upload (duplicate_of) come after it.
 var orderBy = map[string]string{"documents": " ORDER BY (duplicate_of IS NOT NULL)"}
@@ -264,6 +264,10 @@ func doRestore(envPath, dir string, migrate bool) error {
 	}
 	defer tx.Rollback(ctx)
 	for _, t := range tables {
+		if _, ok := m.Rows[t]; !ok {
+			// A backup made before this table existed has no file for it: there is nothing to restore.
+			continue
+		}
 		f, err := os.Open(filepath.Join(dir, "db", t+".jsonl"))
 		if err != nil {
 			return err
