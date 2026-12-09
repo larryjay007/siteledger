@@ -143,6 +143,24 @@ type Row struct {
 	Invoiced   *big.Rat
 	// Comparable is false when the documents use units that cannot be compared.
 	Comparable bool
+	// Wordings lists the different words the documents used for this material, each with where it was
+	// used. Empty when every document words it the same (ignoring capitals and spacing). The grouping
+	// is done by the program's fixed rules in package match, never by the model.
+	Wordings []Wording
+}
+
+// Wording is one way a material was written on paper, and the documents that wrote it that way.
+type Wording struct {
+	Description   string
+	Specification string
+	Sources       []WordingSource
+}
+
+// WordingSource is one row on one document that used a wording.
+type WordingSource struct {
+	DocumentID string
+	Filename   string
+	Page       int
 }
 
 // Outstanding is a quantity ordered but not yet received, with the delivery promised for it.
@@ -744,7 +762,7 @@ func labelSplitMaterials(clusters []*cluster) {
 // ---- comparing one material ----
 
 func compare(key string, c *cluster, schedule time.Time, scheduleFrom *Evidence, res *Result) (Row, []Finding, *Outstanding) {
-	row := Row{Material: c.rep, Comparable: true}
+	row := Row{Material: c.rep, Comparable: true, Wordings: wordings(c)}
 
 	// One unit for the material; units that cannot be compared stop the comparison.
 	for _, m := range c.members {
@@ -875,6 +893,30 @@ func orWord(s, fallback string) string {
 		return fallback
 	}
 	return s
+}
+
+// wordings lists the distinct ways the cluster's rows are worded, in the order they were first met. Two
+// rows are the same wording when their description and specification match once capitals and spacing are
+// ignored. A material worded one way everywhere has nothing to explain, so it returns nil.
+func wordings(c *cluster) []Wording {
+	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
+	var out []Wording
+	type wordKey struct{ description, specification string }
+	index := map[wordKey]int{}
+	for _, m := range c.members {
+		key := wordKey{norm(m.item.Description), norm(m.item.Specification)}
+		i, seen := index[key]
+		if !seen {
+			i = len(out)
+			index[key] = i
+			out = append(out, Wording{Description: strings.Join(strings.Fields(m.item.Description), " "), Specification: strings.Join(strings.Fields(m.item.Specification), " ")})
+		}
+		out[i].Sources = append(out[i].Sources, WordingSource{DocumentID: m.doc.ID, Filename: m.doc.Filename, Page: max(m.item.Page, 1)})
+	}
+	if len(out) < 2 {
+		return nil
+	}
+	return out
 }
 
 // atStake works out what a quantity difference comes to at the invoice's own unit price. It answers only

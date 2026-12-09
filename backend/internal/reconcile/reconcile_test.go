@@ -651,3 +651,59 @@ func TestOnlyTheInvoicesPriceIsUsedNotThePurchaseOrders(t *testing.T) {
 		t.Errorf("the order's price must not stand in for the invoice's: %+v", a)
 	}
 }
+
+// ---- the wordings behind one material ----
+
+// When documents word a material differently and the program still put them together, the row says so:
+// which words each document used, so a person can disagree.
+func TestAMaterialWordedDifferentlyListsEachWordingAndWhereItWasUsed(t *testing.T) {
+	spec := func(it Item, s string) Item { it.Specification = s; return it }
+	r := run([]Doc{
+		doc("po", po, "PO-1", spec(item("12mm reinforcement bar (Y12), 12m lengths", "lengths", "100"), "12mm")),
+		doc("g", grn, "G-1", spec(item("Y12 rebar 12m", "lengths", "100"), "12mm")),
+		doc("i", inv, "I-1", spec(item("Y12 REBAR 12m", "lengths", "100"), "12mm")),
+	})
+	if len(r.Rows) != 1 {
+		t.Fatalf("rows = %d, want one material: %v", len(r.Rows), r.Questions)
+	}
+	w := r.Rows[0].Wordings
+	if len(w) != 2 {
+		t.Fatalf("wordings = %+v, want two distinct wordings", w)
+	}
+	if w[0].Description != "12mm reinforcement bar (Y12), 12m lengths" || len(w[0].Sources) != 1 || w[0].Sources[0].Filename != "po.pdf" {
+		t.Errorf("first wording = %+v", w[0])
+	}
+	// "Y12 rebar 12m" and "Y12 REBAR 12m" are the same words in different capitals: one wording, two documents.
+	if w[1].Description != "Y12 rebar 12m" || len(w[1].Sources) != 2 || w[1].Sources[0].Filename != "g.pdf" || w[1].Sources[1].Filename != "i.pdf" || w[1].Sources[1].Page != 1 {
+		t.Errorf("second wording = %+v", w[1])
+	}
+}
+
+func TestAMaterialWordedTheSameEverywhereListsNoWordings(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item("  12MM  Rebar,   12m ", "lengths", "100")), // capitals and spacing only
+		doc("i", inv, "I-1", item(bar, "lengths", "100")),
+	})
+	if len(r.Rows) != 1 || len(r.Rows[0].Wordings) != 0 {
+		t.Errorf("rows = %+v: nothing to explain when the words are the same", r.Rows)
+	}
+}
+
+// The same description with a specification on one document and none on the other is two wordings (the
+// specification is part of how the material was written), and is still one material.
+func TestASpecificationStatedOnOnlyOneDocumentIsADifferentWording(t *testing.T) {
+	stated := item("12mm rebar, 12m", "lengths", "100")
+	stated.Specification = "BS 4449 Grade 500B"
+	r := run([]Doc{
+		doc("po", po, "PO-1", stated),
+		doc("g", grn, "G-1", item("12mm rebar, 12m", "lengths", "100")),
+	})
+	if len(r.Rows) != 1 {
+		t.Fatalf("rows = %d, want one material (questions: %v)", len(r.Rows), r.Questions)
+	}
+	if w := r.Rows[0].Wordings; len(w) != 2 || w[0].Specification != "BS 4449 Grade 500B" || w[1].Specification != "" {
+		t.Errorf("wordings = %+v, want the specified and the unspecified wording", w)
+	}
+}

@@ -65,6 +65,21 @@ type rowView struct {
 	Received   *string `json:"received"`
 	Invoiced   *string `json:"invoiced"`
 	Comparable bool    `json:"comparable"`
+	// Wordings is every different wording the documents used for this material, with where each was used.
+	// Empty when they all word it the same. The grouping is done by the program's fixed rules, not the model.
+	Wordings []wordingView `json:"wordings"`
+}
+
+type wordingView struct {
+	Description   string              `json:"description"`
+	Specification string              `json:"specification"`
+	Sources       []wordingSourceView `json:"sources"`
+}
+
+type wordingSourceView struct {
+	DocumentID string `json:"documentId"`
+	Filename   string `json:"filename"`
+	Page       int    `json:"page"`
 }
 
 type outstandingView struct {
@@ -197,6 +212,18 @@ func exactText(r *big.Rat) *string {
 	return &s
 }
 
+func toWordingViews(ws []reconcile.Wording) []wordingView {
+	out := []wordingView{}
+	for _, w := range ws {
+		v := wordingView{Description: w.Description, Specification: w.Specification, Sources: []wordingSourceView{}}
+		for _, s := range w.Sources {
+			v.Sources = append(v.Sources, wordingSourceView{DocumentID: s.DocumentID, Filename: s.Filename, Page: s.Page})
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
 func toPurchaseView(r reconcile.Result, today time.Time) purchaseReconciliation {
 	v := purchaseReconciliation{
 		Key: r.Key, Label: r.Label, Complete: len(r.Waiting) == 0 && len(r.Excluded) == 0,
@@ -207,7 +234,7 @@ func toPurchaseView(r reconcile.Result, today time.Time) purchaseReconciliation 
 	}
 	for _, row := range r.Rows {
 		v.Rows = append(v.Rows, rowView{Material: row.Material, Unit: row.Unit, Ordered: exactText(row.Ordered), Dispatched: exactText(row.Dispatched),
-			Received: exactText(row.Received), Invoiced: exactText(row.Invoiced), Comparable: row.Comparable})
+			Received: exactText(row.Received), Invoiced: exactText(row.Invoiced), Comparable: row.Comparable, Wordings: toWordingViews(row.Wordings)})
 	}
 	for _, f := range r.Findings {
 		fv := findingView{Kind: f.Kind, Priority: f.Priority, Summary: f.Summary, Material: f.Material, Unit: f.Unit,

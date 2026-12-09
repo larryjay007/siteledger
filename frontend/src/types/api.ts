@@ -241,6 +241,15 @@ export interface ReconciliationRow {
   received: string | null
   invoiced: string | null
   comparable: boolean
+  /** Every different wording the documents used for this material; empty when they all word it the same. */
+  wordings: Wording[]
+}
+
+/** One way a material was written on paper, and the documents (with page) that wrote it that way. */
+export interface Wording {
+  description: string
+  specification: string
+  sources: { documentId: string; filename: string; page: number }[]
 }
 
 export interface OutstandingItem {

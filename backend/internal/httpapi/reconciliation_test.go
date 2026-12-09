@@ -738,3 +738,46 @@ func TestNoAmountIsShownWhenTheInvoiceGivesNoPrice(t *testing.T) {
 		}
 	}
 }
+
+// linked gives a document its own reference, and every document but the order the order's reference, so
+// the matcher puts them in one purchase.
+func linked(id, typ string) map[string]string {
+	if typ == "purchase_order" {
+		return map[string]string{"reference": "PO-W"}
+	}
+	return map[string]string{"reference": id + "-ref", "po_reference": "PO-W"}
+}
+
+// The wordings reach the page: each different wording with its documents; and a list, never null, when
+// the words are all the same.
+func TestTheRowShowsWhichWordingsWereTreatedAsOneMaterial(t *testing.T) {
+	var docs []store.Document
+	ext := map[string]store.Extraction{}
+	for _, x := range []struct{ id, typ, desc string }{
+		{"po", "purchase_order", "12mm rebar, 12m"},
+		{"dn", "delivery_note", "Y12 reinforcement bar 12m"},
+		{"inv", "invoice", "Y12 reinforcement bar 12m"},
+	} {
+		d, e := mdoc(x.id, x.id+".pdf", x.typ, "verified", linked(x.id, x.typ), row(x.desc, "lengths", "100.0000"))
+		docs, ext[x.id] = append(docs, d), e
+	}
+	rows := reconcileFixture(docs, ext).Purchases[0].Rows
+	if len(rows) != 1 || len(rows[0].Wordings) != 2 || rows[0].Wordings[1].Description != "Y12 reinforcement bar 12m" || len(rows[0].Wordings[1].Sources) != 2 {
+		t.Fatalf("rows = %+v", rows)
+	}
+	body, _ := json.Marshal(rows[0])
+	if !strings.Contains(string(body), `"sources":[{"documentId":"dn","filename":"dn.pdf","page":1}`) {
+		t.Errorf("json = %s", body)
+	}
+
+	same := []store.Document{}
+	sameExt := map[string]store.Extraction{}
+	for _, x := range []struct{ id, typ string }{{"po", "purchase_order"}, {"dn", "delivery_note"}} {
+		d, e := mdoc(x.id, x.id+".pdf", x.typ, "verified", linked(x.id, x.typ), row("12mm rebar, 12m", "lengths", "100.0000"))
+		same, sameExt[x.id] = append(same, d), e
+	}
+	body, _ = json.Marshal(reconcileFixture(same, sameExt).Purchases[0].Rows[0])
+	if !strings.Contains(string(body), `"wordings":[]`) {
+		t.Errorf("wordings must be an empty list when all the same: %s", body)
+	}
+}

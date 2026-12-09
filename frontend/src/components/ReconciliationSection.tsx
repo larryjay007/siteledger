@@ -104,6 +104,7 @@ function PurchaseResult({ projectId, p, onStatusChanged }: { projectId: string; 
                     {r.material}
                     <span className="muted"> ({r.unit})</span>
                     <RowBars row={r} />
+                    <Wordings projectId={projectId} row={r} />
                   </th>
                   <Qty label="Ordered" value={r.ordered} />
                   <Qty label="Dispatched" value={r.dispatched} />
@@ -199,6 +200,38 @@ function RowBars({ row }: { row: ReconciliationRow }) {
         )
       })}
     </span>
+  )
+}
+
+/**
+ * When the documents word a material differently, says which words each used. The program put them
+ * together using fixed spelling and specification rules, not the model, and a person can disagree.
+ */
+function Wordings({ projectId, row }: { projectId: string; row: ReconciliationRow }) {
+  if (row.wordings.length === 0) return null
+  return (
+    <details className="recon__wordings">
+      <summary>Worded {row.wordings.length} ways, treated as one material</summary>
+      <p className="muted">
+        The program matched these by fixed rules on spelling and specification (the model is not involved). If they are not the same
+        material, say so by checking the documents.
+      </p>
+      <ul>
+        {row.wordings.map((w) => (
+          <li key={`${w.description}|${w.specification}`}>
+            <q>{w.description}</q>
+            {w.specification !== '' && <span className="muted"> (specification: {w.specification})</span>}
+            {': '}
+            {w.sources.map((s, i) => (
+              <span key={s.documentId}>
+                {i > 0 && ', '}
+                <Link to={`/projects/${projectId}/documents/${s.documentId}`}>{s.filename}</Link>, page {s.page}
+              </span>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </details>
   )
 }
 

@@ -1504,3 +1504,14 @@ button:not(:disabled):active {
 .finding:focus {
   outline: none;
 }
+
+.recon__wordings {
+  margin-top: var(--space-1);
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.recon__wordings ul {
+  margin: var(--space-1) 0 0;
+  padding-left: 1.1rem;
+}
