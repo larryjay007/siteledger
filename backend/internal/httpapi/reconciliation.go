@@ -119,7 +119,7 @@ func toReconcileDoc(d store.Document, ex store.Extraction) reconcile.Doc {
 		}
 	}
 	for _, it := range ex.Items {
-		item := reconcile.Item{ID: it.ID, Description: it.Description, Unit: it.Unit, Excerpt: it.SourceExcerpt}
+		item := reconcile.Item{ID: it.ID, Description: it.Description, Specification: it.Specification, Unit: it.Unit, Excerpt: it.SourceExcerpt}
 		if it.SourcePage != nil {
 			item.Page = *it.SourcePage
 		}

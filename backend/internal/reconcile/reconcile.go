@@ -50,11 +50,15 @@ const (
 type Item struct {
 	ID          string
 	Description string
-	Unit        string
-	Quantity    *big.Rat
-	UnitPrice   *big.Rat
-	Page        int
-	Excerpt     string
+	// Specification is the technical specification printed on the row ("12mm", "BS 4449 Grade 500B"),
+	// empty when the row states none. Two rows with the same description but different specifications
+	// are different materials; an empty one is never assumed to equal a stated one.
+	Specification string
+	Unit          string
+	Quantity      *big.Rat
+	UnitPrice     *big.Rat
+	Page          int
+	Excerpt       string
 }
 
 // Doc is one document of the purchase.
@@ -300,10 +304,26 @@ func align(docs []Doc, res *Result) []*cluster {
 			}
 			best, second := -1, -1
 			var bestSim, secondSim float64
+			// A cluster that is alike in words but whose specification cannot be confirmed (see
+			// match.MaterialFit) is remembered, so the row can be raised as a question instead of
+			// being merged or silently made a new material.
+			unverified := -1
+			var unverifiedSim float64
+			var unverifiedItem Item
 			for i, c := range clusters {
-				var s float64
+				var s, u float64
+				var uItem Item
 				for _, m := range c.members {
-					s = max(s, match.MaterialSimilarity(it.Description, m.item.Description))
+					sim, fit := match.MaterialFit(it.Description, it.Specification, m.item.Description, m.item.Specification)
+					switch fit {
+					case match.FitCompatible:
+						s = max(s, sim)
+					case match.FitUnverified:
+						if sim > u {
+							u, uItem = sim, m.item
+						}
+					}
+					// FitIncompatible and FitDifferent: this cluster is not this material.
 				}
 				switch {
 				case s > bestSim:
@@ -311,6 +331,9 @@ func align(docs []Doc, res *Result) []*cluster {
 					best, bestSim = i, s
 				case s > secondSim:
 					second, secondSim = i, s
+				}
+				if s == 0 && u > unverifiedSim {
+					unverified, unverifiedSim, unverifiedItem = i, u, uItem
 				}
 			}
 			switch {
@@ -321,15 +344,57 @@ func align(docs []Doc, res *Result) []*cluster {
 					continue
 				}
 				clusters[best].members = append(clusters[best].members, member{d, it})
+			case unverified >= 0:
+				res.Questions = append(res.Questions, fmt.Sprintf("Could not tell whether the row %s on %s is the same material as %s: a specification is stated on one of them and nothing on the other confirms it. Its quantity is left out until a person decides.",
+					describe(it), d.Filename, describe(unverifiedItem)))
+				continue
 			default:
 				if hasOrder && d.Type != PurchaseOrder {
-					res.Questions = append(res.Questions, fmt.Sprintf("%q on %s does not appear on the purchase order.", it.Description, d.Filename))
+					res.Questions = append(res.Questions, fmt.Sprintf("%s on %s does not appear on the purchase order.", describe(it), d.Filename))
 				}
 				clusters = append(clusters, &cluster{rep: it.Description, members: []member{{d, it}}})
 			}
 		}
 	}
+	labelSplitMaterials(clusters)
 	return clusters
+}
+
+// describe names a row for a person: its description, and its specification when it has one.
+func describe(it Item) string {
+	if strings.TrimSpace(it.Specification) == "" {
+		return fmt.Sprintf("%q", it.Description)
+	}
+	return fmt.Sprintf("%q (specification: %s)", it.Description, strings.TrimSpace(it.Specification))
+}
+
+// labelSplitMaterials makes two rows that read alike but are different materials tell apart. When two
+// clusters have the same description and only the specification separates them, each gets its
+// specification in its name ("Reinforcement bar (12mm)", "Reinforcement bar (16mm)"), so the two rows
+// of the table cannot be mistaken for one. A material with no look-alike keeps exactly its name, so
+// nothing already recorded about it changes.
+func labelSplitMaterials(clusters []*cluster) {
+	split := make([]bool, len(clusters))
+	for i := range clusters {
+		for j := range clusters {
+			if i != j && match.MaterialSimilarity(clusters[i].rep, clusters[j].rep) >= match.MaterialThreshold {
+				split[i] = true
+			}
+		}
+	}
+	for i, c := range clusters {
+		if !split[i] {
+			continue
+		}
+		label := "no specification stated"
+		for _, m := range c.members {
+			if sp := strings.TrimSpace(m.item.Specification); sp != "" {
+				label = sp
+				break
+			}
+		}
+		c.rep = c.rep + " (" + label + ")"
+	}
 }
 
 // ---- comparing one material ----

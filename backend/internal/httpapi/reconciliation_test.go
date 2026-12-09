@@ -229,3 +229,55 @@ func TestGetReconciliationHandler(t *testing.T) {
 		t.Errorf("unknown project: status = %d, want 404", rec.Code)
 	}
 }
+
+// A delivery note for a different size of the same bar must travel the whole way, from the stored
+// row to the answer, without being added to the order's row.
+func TestADifferentSizeOfTheSameBarIsNotAddedToTheOrdersRow(t *testing.T) {
+	sized := func(desc, size, qty string) store.LineItem {
+		it := row(desc, "lengths", qty)
+		it.Specification = size
+		return it
+	}
+	common := map[string]string{"supplier_name": "Okafor Steel Ltd", "project": "Lekki Phase 2"}
+	with := func(extra map[string]string) map[string]string {
+		m := map[string]string{}
+		for k, v := range common {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	poD, poE := mdoc("po", "01-po.pdf", "purchase_order", "verified", with(map[string]string{"reference": "PO-S"}), sized("Reinforcement bar", "12mm", "100.0000"))
+	dnD, dnE := mdoc("dn", "02-dn.pdf", "delivery_note", "verified", with(map[string]string{"reference": "DN-S", "po_reference": "PO-S"}), sized("Reinforcement bar", "16mm", "100.0000"))
+	grnD, grnE := mdoc("grn", "03-grn.pdf", "receiving_report", "verified", with(map[string]string{"reference": "GRN-S", "po_reference": "PO-S"}), sized("Reinforcement bar", "12mm", "100.0000"))
+	docs := []store.Document{poD, dnD, grnD}
+	ext := map[string]store.Extraction{poD.ID: poE, dnD.ID: dnE, grnD.ID: grnE}
+
+	v := reconcileFixture(docs, ext)
+	if len(v.Purchases) != 1 {
+		t.Fatalf("purchases = %+v", v.Purchases)
+	}
+	p := v.Purchases[0]
+	if len(p.Rows) != 2 {
+		t.Fatalf("rows = %+v, want the 12mm and the 16mm bar as two rows", p.Rows)
+	}
+	for _, r := range p.Rows {
+		switch {
+		case strings.Contains(r.Material, "12mm"):
+			if r.Dispatched != nil || r.Ordered == nil || *r.Ordered != "100" {
+				t.Errorf("12mm row = %+v", r)
+			}
+		case strings.Contains(r.Material, "16mm"):
+			if r.Ordered != nil || r.Dispatched == nil || *r.Dispatched != "100" {
+				t.Errorf("16mm row = %+v", r)
+			}
+		default:
+			t.Errorf("a row that does not say its size: %+v", r)
+		}
+	}
+	if !strings.Contains(strings.Join(p.Questions, " "), "16mm") {
+		t.Errorf("questions = %v, want one about the 16mm bar", p.Questions)
+	}
+}
