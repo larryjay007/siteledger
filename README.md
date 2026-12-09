@@ -93,15 +93,39 @@ fingerprint, so a person's notes survive when the documents change. More detail 
 
 ### Checks it can raise
 
-Quantity mismatches (invoiced against received, among others), unit price differences between order
-and invoice, a missing document in a purchase, and possible duplicate invoices.
+- **Quantity differences:** invoiced against received (high priority), received against dispatched,
+  and received against ordered. When a quantity was billed but not recorded as received, the finding
+  also says what it comes to at the invoice's own printed unit price (for example 8 lengths x 9,500.00 =
+  76,000.00), worked out exactly in Go. That is shown only when the invoices print one single price for
+  the material; it adds no tax and no discount.
+- **Unit price differences** between the order and the invoice.
+- **A row's own arithmetic:** quantity x unit price against the line total printed on the same row.
+- **A missing document** in a purchase.
+- **Duplicate invoices:** copies that agree are counted once and flagged; **copies that disagree**
+  (same invoice number, different contents) are *not* counted at all until a person checks, and the
+  finding says what differs.
+- **Materials kept apart:** two rows that read alike but state different specifications (for example a
+  different size or grade) are different materials. A specification stated on one document and not
+  confirmed by another is raised as a question, never merged on a guess.
+- **Documents held out, not guessed:** a document that contradicts the rest of its purchase is held out
+  of the figures, with the reason, and nothing about it is discarded. An invoice that covers several
+  orders carries the order on each row; until a person fills those in, it is held out rather than
+  placed on one order.
+- **A promised delivery:** a balance promised for a later date is "still to be delivered", shown with
+  the document, page and words that promise it. Once that day has passed it reads "needs review: find
+  out whether it arrived". It is never called a shortage.
+
+Which differently-worded rows were treated as one material is shown on the row ("Worded 4 ways, treated
+as one material") with the document and page of each wording. That grouping is done by fixed spelling
+and specification rules in Go, not by the model.
 
 ### Tested
 
-About 180 automated Go tests cover matching, reconciliation (including exact decimals such as 0.3,
-partial deliveries and the "missing is not zero" rule), the HTTP API, storage, migrations and the
-rate limiter. Several were checked by mutation: the code was deliberately broken to confirm a test
-fails. A test also guarantees that row-level security is enabled on every database table. CI runs on
+328 automated Go test functions (as of this writing) cover matching, reconciliation (including exact
+decimals such as 0.3, partial deliveries, conflicting invoice copies and the "missing is not zero" rule),
+the HTTP API (including that the read-only demo refuses every write), storage, migrations and the
+rate limiter. New tests are checked by mutation: the code is deliberately broken to confirm a test
+fails; a test that survives is rewritten until it catches the break. A test also guarantees that row-level security is enabled on every database table. CI runs on
 every push, including building the Docker image and starting it beside a database.
 
 ### Security
@@ -124,8 +148,16 @@ every push, including building the Docker image and starting it beside a databas
   model, so reading many new documents in one day is limited. The demo project is already read.
 - **PDFs with a text layer.** Scanned images without text are not read; the app says so instead of
   guessing.
-- **Scope.** It reconciles quantities, unit prices, missing documents and duplicates. It does not do
-  accounting, payments, inventory or supplier marketplaces.
+- **Scope.** It reconciles quantities, unit prices, a row's arithmetic, missing documents and
+  duplicates. It does not do accounting, payments, inventory or supplier marketplaces.
+- **Four kinds of document.** It understands purchase orders, delivery notes, receiving reports and
+  invoices. Credit notes, returns and re-issued invoices are not modelled: an invoice re-issued under the
+  same number with different contents is held for a person to check, not counted.
+- **Money is shown, not accounted.** An amount appears only when the invoices print one clear unit
+  price. It is in whatever currency the paper uses (no currency is read), before tax, and is a reason to
+  look, not a claim that money is owed.
+- **A person confirms what the model read.** The model can misread a page, which is why nothing is
+  compared until a person has checked it beside the original and confirmed it.
 
 ## Run it locally
 
