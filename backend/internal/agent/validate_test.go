@@ -391,3 +391,65 @@ func TestFiguresAreWrittenWithThousandsSeparatorsButReferencesAreNot(t *testing.
 		t.Errorf("claim = %q, %s", c.Text, why)
 	}
 }
+
+// "No additional records were found" must rest on a search that found nothing (or a total no document gives);
+// a search that did find pages shows the opposite, and a statement with no facts shows nothing.
+func TestAnEvidenceGapMustCiteAFactThatShowsAnAbsence(t *testing.T) {
+	e, l := seen(t, ToolGetFinding, ToolGetPurchase, ToolSearchDocuments)
+	if r := e.Run(context.Background(), ToolSearchDocuments, ToolArgs{Query: "receiving"}); r.Err != "" {
+		t.Fatal(r.Err)
+	}
+	var none, hits string
+	for _, f := range l.All() {
+		if f.Kind == "search" && f.Absent {
+			none = f.ID
+		}
+		if f.Kind == "search" && !f.Absent {
+			hits = f.ID
+		}
+	}
+	if none == "" || hits == "" {
+		t.Fatalf("need a search with no match and one with matches: %+v", l.All())
+	}
+	absentTotal := ""
+	for _, f := range l.All() {
+		if f.Kind == "absent_total" {
+			absentTotal = f.ID
+		}
+	}
+	gap := func(ids ...string) string {
+		_, why := checkClaim(e, RawClaim{Classification: ClaimGap, Text: "No page records a return.", FactIDs: ids})
+		return why
+	}
+	if why := gap(none); why != "" {
+		t.Errorf("a search with no match shows an absence: %s", why)
+	}
+	if why := gap(hits); why == "" {
+		t.Error("a search that found pages does not show an absence")
+	}
+	if why := gap(); why == "" {
+		t.Error("a gap with no facts shows nothing")
+	}
+	if why := gap(hits, none); why != "" {
+		t.Errorf("one fact showing the absence is enough: %s", why)
+	}
+	if absentTotal != "" {
+		if why := gap(absentTotal); why != "" {
+			t.Errorf("a total no document gives shows an absence: %s", why)
+		}
+	}
+}
+
+func TestAnIdWithACitationSuffixMeansItsFactButOnlyIfThatFactExists(t *testing.T) {
+	e, l := seen(t, ToolGetFinding)
+	diff := idOf(t, l, "difference", "8", "")
+	c, why := checkClaim(e, RawClaim{Classification: ClaimEstablished, Text: "The program found a difference.", FactIDs: []string{diff + ".citation.0"}})
+	if why != "" || len(c.Sources) != 1 || c.Sources[0].FactID != diff {
+		t.Errorf("claim = %+v, %s", c, why)
+	}
+	for _, bad := range []string{"F99.citation.0", "X1.a", "F1x", "F.1"} {
+		if _, why := checkClaim(e, RawClaim{Classification: ClaimEstablished, Text: "Something.", FactIDs: []string{bad}}); why == "" {
+			t.Errorf("%q must still be refused", bad)
+		}
+	}
+}

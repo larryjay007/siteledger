@@ -258,7 +258,7 @@ func (e *env) getPurchase(ctx context.Context) ([]Fact, string, error) {
 			v     *string
 		}{{"ordered", r.Ordered}, {"dispatched", r.Dispatched}, {"received", r.Received}, {"invoiced", r.Invoiced}} {
 			if t.v == nil {
-				facts = append(facts, Fact{Origin: OriginProgram, Kind: "absent_total",
+				facts = append(facts, Fact{Origin: OriginProgram, Kind: "absent_total", Absent: true,
 					Text: fmt.Sprintf("No confirmed document shows %s for %s", t.label, r.Material)})
 				continue
 			}
@@ -422,7 +422,7 @@ func (e *env) search(ctx context.Context, a ToolArgs) ([]Fact, string, error) {
 	case 1:
 		verdict = "1 page matches"
 	}
-	head := Fact{Origin: OriginProgram, Kind: "search",
+	head := Fact{Origin: OriginProgram, Kind: "search", Absent: matched == 0,
 		Text: fmt.Sprintf("The program searched all %d pages of the project's %d documents for %q: %s", len(pages), len(docs), q, verdict)}
 	summary := fmt.Sprintf("Searched the project for %q: %s", q, verdict)
 	return append([]Fact{head}, hits...), summary, nil
@@ -471,7 +471,7 @@ func (e *env) getHistory(ctx context.Context) ([]Fact, string, error) {
 			Text: fmt.Sprintf("An earlier AI investigation on %s (%s, %s) said: %s. This is AI output, not evidence, and must be checked against the documents again.", x.At.Format("2 Jan 2006"), x.Status, fresh, x.Summary)})
 	}
 	if len(facts) == 0 {
-		facts = []Fact{{Origin: OriginProgram, Kind: "history", Text: "No notes, decisions or earlier investigations are recorded for this finding."}}
+		facts = []Fact{{Origin: OriginProgram, Kind: "history", Absent: true, Text: "No notes, decisions or earlier investigations are recorded for this finding."}}
 	}
 	return facts, fmt.Sprintf("Looked at the finding's history (%d notes or decisions, %d earlier investigations)", len(h.Notes), len(h.Earlier)), nil
 }

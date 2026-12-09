@@ -41,6 +41,10 @@ type Fact struct {
 	// Unverified is true when the fact claims a place on a page but its quote could not be found there.
 	// It is still shown to the model, but it can never support an established fact.
 	Unverified bool `json:"unverified,omitempty"`
+	// Absent is true when the fact itself shows that something is not there: a search with no match, or a
+	// total no confirmed document gives. Only such a fact can support an "evidence the records do not
+	// contain" statement.
+	Absent bool `json:"absent,omitempty"`
 }
 
 // Ledger is every fact the agent has been shown in one investigation, and the page text it has seen.

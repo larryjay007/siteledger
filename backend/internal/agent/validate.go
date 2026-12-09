@@ -120,7 +120,7 @@ func (e *env) validateClaim(ctx context.Context, c RawClaim) (Claim, string) {
 	var ids []string
 	seen := map[string]bool{}
 	for _, id := range append(append([]string{}, c.FactIDs...), used...) {
-		id = strings.TrimSpace(id)
+		id = cleanFactID(id)
 		if seen[id] {
 			continue
 		}
@@ -136,6 +136,15 @@ func (e *env) validateClaim(ctx context.Context, c RawClaim) (Claim, string) {
 		facts = append(facts, f)
 	}
 
+	if c.Classification == ClaimGap {
+		shown := false
+		for _, f := range facts {
+			shown = shown || f.Absent
+		}
+		if !shown {
+			return Claim{}, "a statement about evidence the records do not contain must cite a fact that shows the absence (a search with no match, or a total no document gives)"
+		}
+	}
 	if c.Classification == ClaimEstablished {
 		if len(facts) == 0 {
 			return Claim{}, "an established statement must cite the facts it rests on"
@@ -271,4 +280,16 @@ func display(f Fact) string {
 		out = append(out, digits[i])
 	}
 	return m[1] + string(out) + m[3]
+}
+
+var idWithSuffix = regexp.MustCompile(`^(F\d+)\.\S*$`)
+
+// cleanFactID cleans an id the model wrote. A model sometimes appends a citation suffix ("F3.citation.0"); the
+// fact it means is plainly F3. The cleaned id must still be a fact a tool returned, so nothing is invented.
+func cleanFactID(id string) string {
+	id = strings.TrimSpace(id)
+	if m := idWithSuffix.FindStringSubmatch(id); m != nil {
+		return m[1]
+	}
+	return id
 }
