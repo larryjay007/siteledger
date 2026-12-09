@@ -7,8 +7,10 @@ import { DocumentList } from '../components/DocumentList'
 import { DocumentUpload } from '../components/DocumentUpload'
 import { EmptyState, ErrorBox, Loading } from '../components/LoadState'
 import { PurchasesSection } from '../components/PurchasesSection'
+import { ReadOnlyNotice } from '../components/ReadOnlyNotice'
 import { ReconciliationSection } from '../components/ReconciliationSection'
 import { formatDate } from '../lib/format'
+import { ReadOnlyContext } from '../lib/readOnly'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useLoad } from '../lib/useLoad'
 import type { DocumentRecord } from '../types/api'
@@ -43,10 +45,11 @@ export function ProjectPage() {
         <ErrorBox message={load.message} onRetry={load.status === 404 ? undefined : reload} />
       )}
       {load.kind === 'ready' && (
-        <>
+        <ReadOnlyContext.Provider value={load.data.readOnly}>
           <h1>{load.data.name}</h1>
           {load.data.description && <p className="lede">{load.data.description}</p>}
           <p className="meta">Created {formatDate(load.data.createdAt)}</p>
+          {load.data.readOnly && <ReadOnlyNotice projectId={load.data.id} />}
 
           {docs.load.kind === 'ready' && docs.load.data.length > 0 && (
             <DashboardSection projectId={load.data.id} version={`${documentsSignature(docs.load.data)}#${groupingChanges}#${statusChanges}`} />
@@ -54,7 +57,7 @@ export function ProjectPage() {
 
           <section className="card" aria-labelledby="documents-heading">
             <h2 id="documents-heading">Documents</h2>
-            <DocumentUpload projectId={load.data.id} onUploaded={docs.reload} />
+            {!load.data.readOnly && <DocumentUpload projectId={load.data.id} onUploaded={docs.reload} />}
 
             {docs.load.kind === 'loading' && <Loading>Loading the documents…</Loading>}
             {docs.load.kind === 'error' && <ErrorBox message={docs.load.message} onRetry={docs.reload} />}
@@ -77,7 +80,7 @@ export function ProjectPage() {
             />
           )}
 
-          {docs.load.kind === 'ready' && (
+          {docs.load.kind === 'ready' && !load.data.readOnly && (
             <ConfirmAll projectId={load.data.id} documents={docs.load.data} onDone={docs.reload} />
           )}
 
@@ -88,7 +91,7 @@ export function ProjectPage() {
               onStatusChanged={() => setStatusChanges((n) => n + 1)}
             />
           )}
-        </>
+        </ReadOnlyContext.Provider>
       )}
     </>
   )

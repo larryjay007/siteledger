@@ -8,6 +8,7 @@ import {
   getDocument,
   getExtraction,
   getPages,
+  getProject,
   setDocumentType,
   setField,
   updateLineItem,
@@ -16,9 +17,11 @@ import {
 import { FieldsEditor } from '../components/FieldsEditor'
 import { LineItemsEditor } from '../components/LineItemsEditor'
 import { ErrorBox, Loading } from '../components/LoadState'
+import { ReadOnlyNotice } from '../components/ReadOnlyNotice'
 import { SourceViewer } from '../components/SourceViewer'
 import type { Highlight } from '../components/SourceViewer'
 import { DOCUMENT_TYPES, documentStatusLabel } from '../lib/documentLabels'
+import { ReadOnlyContext } from '../lib/readOnly'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useLoad } from '../lib/useLoad'
 import type { DocumentRecord, DocumentStatus, DocumentType, Extraction, FieldName, LineItemInput, PageText } from '../types/api'
@@ -54,6 +57,10 @@ export function ReviewPage() {
   // (after an edit, or while the model is reading) is kept in `latest`, so the screen never
   // flashes back to "loading" and what someone is typing is not lost.
   const initial = useLoad(() => fetchAll(id, docId), [id, docId])
+  // Whether the project is the read-only demo. If this cannot be read, the page is treated as editable:
+  // the server refuses a change to the demo whatever the page shows, so this only decides the wording.
+  const project = useLoad(() => getProject(id), [id])
+  const readOnly = project.load.kind === 'ready' && project.load.data.readOnly
   const key = `${id}:${docId}`
   const [latest, setLatest] = useState<{ key: string; data: Loaded } | null>(null)
   const data: Loaded | null = latest !== null && latest.key === key ? latest.data : initial.load.kind === 'ready' ? initial.load.data : null
@@ -108,9 +115,10 @@ export function ReviewPage() {
         <ErrorBox message={initial.load.message} onRetry={initial.load.status === 404 ? undefined : initial.reload} />
       )}
       {data !== null && (
-        <>
+        <ReadOnlyContext.Provider value={readOnly}>
           <h1 className="review-title">{data.doc.originalFilename}</h1>
-          <StatusBar doc={data.doc} extraction={data.extraction} busy={busy} onRetry={() => void run(() => extractDocument(id, docId))} />
+          {readOnly && <ReadOnlyNotice projectId={id} />}
+          <StatusBar doc={data.doc} extraction={data.extraction} busy={busy || readOnly} onRetry={() => void run(() => extractDocument(id, docId))} />
           {actionError !== null && (
             <p className="form-error" role="alert">
               {actionError}
@@ -126,7 +134,7 @@ export function ReviewPage() {
                 <select
                   aria-label="Document type"
                   value={data.doc.docType !== null && data.doc.docType !== 'unknown' ? data.doc.docType : ''}
-                  disabled={busy}
+                  disabled={busy || readOnly}
                   onChange={(e) => void run(() => setDocumentType(id, docId, e.target.value as DocumentType))}
                 >
                   <option value="" disabled>
@@ -175,7 +183,12 @@ export function ReviewPage() {
 
               <section className="card confirm" aria-labelledby="confirm-heading">
                 <h2 id="confirm-heading">Confirm</h2>
-                {data.doc.status === 'verified' ? (
+                {readOnly ? (
+                  <p className="confirm__done">
+                    {data.doc.status === 'verified' ? 'This document is confirmed.' : 'This document is not confirmed yet.'} Confirming is done in
+                    your own copy of the demo.
+                  </p>
+                ) : data.doc.status === 'verified' ? (
                   <p className="confirm__done">You confirmed this document. If you change anything, it needs confirming again.</p>
                 ) : (
                   <>
@@ -194,7 +207,7 @@ export function ReviewPage() {
               </section>
             </div>
           </div>
-        </>
+        </ReadOnlyContext.Provider>
       )}
     </>
   )

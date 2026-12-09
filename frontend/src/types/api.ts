@@ -12,6 +12,8 @@ export interface Project {
   id: string
   name: string
   description: string
+  /** The shared demo: it can be read and copied, never changed. */
+  readOnly: boolean
   createdAt: string
   updatedAt: string
 }

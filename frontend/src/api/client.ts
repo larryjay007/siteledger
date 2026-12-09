@@ -122,6 +122,11 @@ export function createProject(input: NewProject): Promise<Project> {
   })
 }
 
+/** Makes an editable copy of the read-only demo. No model is called: readings and corrections are copied. */
+export function copyProject(id: string): Promise<Project> {
+  return sendJSON<Project>('POST', `/api/projects/${encodeURIComponent(id)}/copy`)
+}
+
 export async function listDocuments(projectId: string): Promise<DocumentRecord[]> {
   const list = await request<DocumentList>(`/api/projects/${encodeURIComponent(projectId)}/documents`)
   return list.documents

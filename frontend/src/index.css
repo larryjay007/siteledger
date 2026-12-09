@@ -1447,3 +1447,33 @@ button:not(:disabled):active {
   font-size: 0.85rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---- the shared demo is read-only ---- */
+.notice {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: var(--space-3) 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--highlight);
+  border-left-width: 5px;
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--ink);
+}
+.notice h2 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.05rem;
+}
+.notice p {
+  margin: 0;
+  max-width: 46rem;
+}
+.notice > div {
+  flex: 1 1 20rem;
+}
+.notice .button {
+  flex: 0 0 auto;
+}

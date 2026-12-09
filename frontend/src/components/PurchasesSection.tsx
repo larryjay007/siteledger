@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { decideMatch, errorText, getMatches, undoMatchDecision } from '../api/client'
 import { documentTypeLabel } from '../lib/documentLabels'
+import { useReadOnly } from '../lib/readOnly'
 import { useLoad } from '../lib/useLoad'
 import type { DocumentRecord, MatchCandidate, MatchDoc, MatchLink, Matches, Purchase } from '../types/api'
 import { ErrorBox, Loading } from './LoadState'
@@ -28,6 +29,7 @@ export function PurchasesSection({ projectId, documents, onChanged }: Props) {
   const [decided, setDecided] = useState<{ token: string; view: Matches } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [problem, setProblem] = useState('')
+  const readOnly = useReadOnly()
 
   const view = decided !== null && decided.token === token ? decided.view : load.kind === 'ready' ? load.data : null
 
@@ -77,7 +79,7 @@ export function PurchasesSection({ projectId, documents, onChanged }: Props) {
                         candidate={c}
                         many={s.candidates.length > 1}
                         busy={busy === `${s.documentId}|${c.transactionKey}`}
-                        disabled={busy !== null}
+                        disabled={busy !== null || readOnly}
                         onYes={() => run(`${s.documentId}|${c.transactionKey}`, () => decideMatch(projectId, s.documentId, c.transactionKey, 'confirmed'))}
                         onNo={() => run(`${s.documentId}|${c.transactionKey}`, () => decideMatch(projectId, s.documentId, c.transactionKey, 'rejected'))}
                       />
@@ -217,6 +219,7 @@ function linkText(l: MatchLink): string {
 
 function PurchaseCard(props: { projectId: string; purchase: Purchase; busy: string | null; onUndo: (doc: MatchLink) => void }) {
   const { purchase: p } = props
+  const readOnly = useReadOnly()
   return (
     <article className="purchase">
       <h3 className="purchase__title">
@@ -238,7 +241,7 @@ function PurchaseCard(props: { projectId: string; purchase: Purchase; busy: stri
                 ))}
               </ul>
             </details>
-            {d.basis === 'confirmed' && (
+            {d.basis === 'confirmed' && !readOnly && (
               <button type="button" className="link-button" disabled={props.busy !== null} onClick={() => props.onUndo(d)}>
                 Undo
               </button>

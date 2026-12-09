@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { addDiscrepancyNote, errorText, getDiscrepancy, setDiscrepancyStatus } from '../api/client'
 import { eventNote, eventText, STATUS_LABELS, STATUS_ORDER } from '../lib/discrepancyLabels'
 import { formatDateTime } from '../lib/format'
+import { useReadOnly } from '../lib/readOnly'
 import type { DiscrepancyDetail, DiscrepancyStatus } from '../types/api'
 
 interface Props {
@@ -23,6 +24,7 @@ export function FindingDecision({ projectId, discrepancyId, initialStatus, onSav
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const readOnly = useReadOnly()
 
   const status = detail?.discrepancy.status ?? initialStatus
   const chosen = draftStatus ?? status
@@ -62,35 +64,40 @@ export function FindingDecision({ projectId, discrepancyId, initialStatus, onSav
         if (e.currentTarget.open && detail === null) void loadHistory()
       }}
     >
-      <summary>Your decision and history</summary>
-      <div className="decision-box__form">
-        <label>
-          Status{' '}
-          <select value={chosen} disabled={busy} onChange={(e) => setDraftStatus(e.target.value as DiscrepancyStatus)}>
-            {STATUS_ORDER.map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABELS[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="decision-box__note">
-          <span>
-            Note <span className="optional">(optional)</span>
-          </span>
-          <textarea
-            value={note}
-            rows={2}
-            maxLength={2000}
-            disabled={busy}
-            placeholder="What you found out, who you asked, or why it is fine"
-            onChange={(e) => setNote(e.target.value)}
-          />
-        </label>
-        <button type="button" className="button button--primary button--small decision-box__save" disabled={!canSave} onClick={() => void save()}>
-          {busy ? 'Saving…' : changesStatus ? 'Save status' : 'Add note'}
-        </button>
-      </div>
+      <summary>{readOnly ? 'History' : 'Your decision and history'}</summary>
+      {readOnly && (
+        <p className="muted">This is the shared demo, so decisions are not recorded here. Make your own copy to record one.</p>
+      )}
+      {!readOnly && (
+        <div className="decision-box__form">
+          <label>
+            Status{' '}
+            <select value={chosen} disabled={busy} onChange={(e) => setDraftStatus(e.target.value as DiscrepancyStatus)}>
+              {STATUS_ORDER.map((s) => (
+                <option key={s} value={s}>
+                  {STATUS_LABELS[s]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="decision-box__note">
+            <span>
+              Note <span className="optional">(optional)</span>
+            </span>
+            <textarea
+              value={note}
+              rows={2}
+              maxLength={2000}
+              disabled={busy}
+              placeholder="What you found out, who you asked, or why it is fine"
+              onChange={(e) => setNote(e.target.value)}
+            />
+          </label>
+          <button type="button" className="button button--primary button--small decision-box__save" disabled={!canSave} onClick={() => void save()}>
+            {busy ? 'Saving…' : changesStatus ? 'Save status' : 'Add note'}
+          </button>
+        </div>
+      )}
       {problem !== '' && (
         <p role="alert" className="upload__status--bad">
           {problem}

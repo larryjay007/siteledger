@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { FIELD_LABELS, sourceLabel } from '../lib/documentLabels'
+import { useReadOnly } from '../lib/readOnly'
 import type { FieldName, FieldValue } from '../types/api'
 
 interface Props {
@@ -32,6 +33,7 @@ interface RowProps {
 }
 
 function FieldRow({ name, label, hint, field, busy, onSave, onShowSource }: RowProps) {
+  const readOnly = useReadOnly()
   const current = field?.value ?? ''
   // The text being typed. null means "not changed": show the stored value. Keeping the draft
   // separate means a refresh from the server never overwrites what someone is typing.
@@ -55,12 +57,13 @@ function FieldRow({ name, label, hint, field, busy, onSave, onShowSource }: RowP
           value={shown}
           placeholder={field === undefined ? 'Not found in the document' : ''}
           aria-describedby={`${inputId}-note`}
+          readOnly={readOnly}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && changed) void save()
           }}
         />
-        {changed && (
+        {changed && !readOnly && (
           <button type="button" className="button button--primary button--small" disabled={busy} onClick={() => void save()}>
             Save
           </button>

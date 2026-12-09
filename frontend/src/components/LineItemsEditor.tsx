@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { sourceLabel } from '../lib/documentLabels'
+import { useReadOnly } from '../lib/readOnly'
 import type { LineItem, LineItemInput } from '../types/api'
 
 const EMPTY: LineItemInput = { description: '', specification: '', unit: '', poReference: '', quantity: '', unitPrice: '', total: '' }
@@ -16,6 +17,7 @@ interface Props {
 /** The material rows. Numbers are shown as printed; the program reads them into exact values. */
 export function LineItemsEditor({ items, busy, onSave, onAdd, onRemove, onShowSource }: Props) {
   const [adding, setAdding] = useState<LineItemInput | null>(null)
+  const readOnly = useReadOnly()
 
   return (
     <div>
@@ -45,7 +47,7 @@ export function LineItemsEditor({ items, busy, onSave, onAdd, onRemove, onShowSo
         </div>
       )}
 
-      {adding === null ? (
+      {readOnly ? null : adding === null ? (
         <button type="button" className="button button--secondary button--small" onClick={() => setAdding(EMPTY)}>
           Add a row
         </button>
@@ -97,6 +99,7 @@ interface ItemRowProps {
 }
 
 function ItemRow({ item, busy, onSave, onRemove, onShowSource }: ItemRowProps) {
+  const readOnly = useReadOnly()
   const original = inputFrom(item)
   const [draft, setDraft] = useState<LineItemInput>(original)
   const changed = (Object.keys(original) as (keyof LineItemInput)[]).some((k) => draft[k].trim() !== original[k])
@@ -119,14 +122,16 @@ function ItemRow({ item, busy, onSave, onRemove, onShowSource }: ItemRowProps) {
         </p>
       </td>
       <td className="items__actions">
-        {changed && (
+        {changed && !readOnly && (
           <button type="button" className="button button--primary button--small" disabled={busy || draft.description.trim() === ''} onClick={() => void onSave(item.id, draft)}>
             Save
           </button>
         )}
-        <button type="button" className="link-button link-button--danger" disabled={busy} onClick={() => onRemove(item.id)}>
-          Remove
-        </button>
+        {!readOnly && (
+          <button type="button" className="link-button link-button--danger" disabled={busy} onClick={() => onRemove(item.id)}>
+            Remove
+          </button>
+        )}
       </td>
     </tr>
   )
@@ -140,6 +145,7 @@ interface InputsProps {
 }
 
 function ItemInputs({ value, onChange, idPrefix, compact }: InputsProps) {
+  const readOnly = useReadOnly()
   const cells: { key: keyof LineItemInput; label: string; className: string }[] = [
     { key: 'description', label: 'Material', className: 'cell--wide' },
     { key: 'unit', label: 'Unit', className: 'cell--narrow' },
@@ -154,14 +160,14 @@ function ItemInputs({ value, onChange, idPrefix, compact }: InputsProps) {
           <label htmlFor={`${idPrefix}-${key}`} className={compact ? 'visually-hidden' : undefined}>
             {label}
           </label>
-          <input id={`${idPrefix}-${key}`} value={value[key]} placeholder={label} onChange={(e) => onChange({ ...value, [key]: e.target.value })} />
+          <input id={`${idPrefix}-${key}`} value={value[key]} placeholder={label} readOnly={readOnly} onChange={(e) => onChange({ ...value, [key]: e.target.value })} />
         </div>
       ))}
       <div className="item-inputs__cell cell--full">
         <label htmlFor={`${idPrefix}-specification`} className={compact ? 'visually-hidden' : undefined}>
           Specification
         </label>
-        <input id={`${idPrefix}-specification`} value={value.specification} placeholder="Specification (if printed)" onChange={(e) => onChange({ ...value, specification: e.target.value })} />
+        <input id={`${idPrefix}-specification`} value={value.specification} placeholder="Specification (if printed)" readOnly={readOnly} onChange={(e) => onChange({ ...value, specification: e.target.value })} />
       </div>
       <div className="item-inputs__cell cell--full">
         <label htmlFor={`${idPrefix}-poReference`} className={compact ? 'visually-hidden' : undefined}>
@@ -171,6 +177,7 @@ function ItemInputs({ value, onChange, idPrefix, compact }: InputsProps) {
           id={`${idPrefix}-poReference`}
           value={value.poReference}
           placeholder="Purchase order of this row (only if the row names one)"
+          readOnly={readOnly}
           onChange={(e) => onChange({ ...value, poReference: e.target.value })}
         />
       </div>
