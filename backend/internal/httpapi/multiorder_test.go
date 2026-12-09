@@ -51,7 +51,7 @@ func twoOrders(recv102 string) *moFixture {
 }
 
 func (f *moFixture) reconcile() reconciliationView {
-	return buildReconciliation(buildMatches(f.docs, f.ext, nil), f.docs, f.ext)
+	return buildReconciliation(buildMatches(f.docs, f.ext, nil), f.docs, f.ext, testToday)
 }
 
 func purchaseOf(t *testing.T, v reconciliationView, label string) purchaseReconciliation {

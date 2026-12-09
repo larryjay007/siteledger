@@ -60,6 +60,11 @@ type outstandingView struct {
 	Quantity string `json:"quantity"`
 	// Scheduled is the promised delivery date (YYYY-MM-DD), or null when no document says.
 	Scheduled *string `json:"scheduled"`
+	// ScheduledFrom is where that date is printed: the document, page and words. Null when there is no date.
+	ScheduledFrom *evidenceView `json:"scheduledFrom"`
+	// Overdue is true when the promised day has passed, so a person should find out whether the balance
+	// arrived. It is not a shortage: nothing says the goods are lost. False when no date is given.
+	Overdue bool `json:"overdue"`
 }
 
 type waitingView struct {
@@ -89,7 +94,7 @@ type reconciliationView struct {
 
 // buildReconciliation reconciles every purchase the matcher found. It is a pure function of
 // its inputs, so it is tested without a database.
-func buildReconciliation(m matchesView, docs []store.Document, ext map[string]store.Extraction) reconciliationView {
+func buildReconciliation(m matchesView, docs []store.Document, ext map[string]store.Extraction, today time.Time) reconciliationView {
 	byID := map[string]store.Document{}
 	for _, d := range docs {
 		byID[d.ID] = d
@@ -121,7 +126,7 @@ func buildReconciliation(m matchesView, docs []store.Document, ext map[string]st
 			}
 			rdocs = append(rdocs, rd)
 		}
-		out.Purchases = append(out.Purchases, toPurchaseView(reconcile.Reconcile(p.Key, p.Label, rdocs)))
+		out.Purchases = append(out.Purchases, toPurchaseView(reconcile.Reconcile(p.Key, p.Label, rdocs), today))
 	}
 	return out
 }
@@ -138,6 +143,10 @@ func toReconcileDoc(d store.Document, ex store.Extraction) reconcile.Doc {
 		case "scheduled_delivery_date":
 			if t, err := time.Parse("2006-01-02", f.Normalized); err == nil {
 				r.Scheduled = t
+				if f.SourcePage != nil {
+					r.ScheduledPage = *f.SourcePage
+				}
+				r.ScheduledExcerpt = f.SourceExcerpt
 			}
 		}
 	}
@@ -175,7 +184,7 @@ func exactText(r *big.Rat) *string {
 	return &s
 }
 
-func toPurchaseView(r reconcile.Result) purchaseReconciliation {
+func toPurchaseView(r reconcile.Result, today time.Time) purchaseReconciliation {
 	v := purchaseReconciliation{
 		Key: r.Key, Label: r.Label, Complete: len(r.Waiting) == 0 && len(r.Excluded) == 0,
 		Rows: []rowView{}, Findings: []findingView{}, Outstanding: []outstandingView{}, Waiting: []waitingView{}, Questions: r.Questions,
@@ -200,6 +209,11 @@ func toPurchaseView(r reconcile.Result) purchaseReconciliation {
 		if !o.Scheduled.IsZero() {
 			s := o.Scheduled.Format("2006-01-02")
 			ov.Scheduled = &s
+			// The promised day itself is not late; the day after it is. The time of day never matters.
+			ov.Overdue = o.Scheduled.Before(time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC))
+			if e := o.ScheduledFrom; e != nil {
+				ov.ScheduledFrom = &evidenceView{DocumentID: e.DocumentID, Filename: e.Filename, LineItemID: e.LineItemID, Page: e.Page, Excerpt: e.Excerpt, Field: e.Field, Value: e.Value}
+			}
 		}
 		v.Outstanding = append(v.Outstanding, ov)
 	}

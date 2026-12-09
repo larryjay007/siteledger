@@ -98,7 +98,7 @@ type modelAnswer struct {
 
 // PromptVersion names the current rules and schema. It is stored with every run, so a result
 // can be traced to the instructions that produced it. Change it whenever either changes.
-const PromptVersion = "v3"
+const PromptVersion = "v4"
 
 // ErrInvalidAnswer means the model's answer was not the JSON that was asked for.
 var ErrInvalidAnswer = errors.New("the model's answer was not in the expected form")

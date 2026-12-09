@@ -461,3 +461,27 @@ func TestTheSchemaOffersARowPurchaseOrderButDoesNotRequireIt(t *testing.T) {
 		}
 	}
 }
+
+// The live demo's order said "Required by 08 Dec 2026" and the model reported that as the date a later
+// delivery was promised, while the real promise ("Balance of 40 lengths to follow on 18 Dec 2026") sat
+// in the delivery note's remarks and was missed. The rules now say what a scheduled date is, and say
+// that the date an order is required by is not one. A real model's answer cannot be tested here (it is
+// not repeatable); the wording that steers it can.
+func TestTheRulesSayOnlyAPromisedBalanceIsAScheduledDelivery(t *testing.T) {
+	fake := &fakeModel{answer: goodAnswer(t)}
+	if _, err := Run(context.Background(), fake, []string{receivingReport}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`only a date on which the document says an unfinished balance will still be delivered`,
+		`required by`,
+		`leave "scheduled_delivery_date" out`,
+	} {
+		if !strings.Contains(fake.got.System, want) {
+			t.Errorf("the rules do not say %q", want)
+		}
+	}
+	if PromptVersion == "v3" {
+		t.Error("the rules changed, so the prompt version must too: stored readings name the rules that made them")
+	}
+}

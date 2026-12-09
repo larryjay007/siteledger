@@ -87,7 +87,11 @@ type Doc struct {
 	// are not all assigned to one yet; Excluded then lists what is missing.
 	MultiOrder bool
 	Scheduled  time.Time // a later delivery this document promises; zero if none
-	Items      []Item
+	// ScheduledPage and ScheduledExcerpt say where on the paper that promise is printed, so the date can be
+	// shown with its evidence like every other figure.
+	ScheduledPage    int
+	ScheduledExcerpt string
+	Items            []Item
 }
 
 // Evidence is one figure a finding was built from, with where to find it on the paper.
@@ -134,6 +138,8 @@ type Outstanding struct {
 	Unit      string
 	Quantity  *big.Rat
 	Scheduled time.Time // zero when no document says when
+	// ScheduledFrom is the document, page and words the date was read from; nil when there is no date.
+	ScheduledFrom *Evidence
 }
 
 // Held is a confirmed document that is part of the purchase but left out of its figures because
@@ -219,14 +225,17 @@ func Reconcile(key, label string, docs []Doc) Result {
 
 	clusters := align(counted, &res)
 	var latestSchedule time.Time
+	var scheduleFrom *Evidence
 	for _, d := range counted {
 		if d.Scheduled.After(latestSchedule) {
 			latestSchedule = d.Scheduled
+			scheduleFrom = &Evidence{DocumentID: d.ID, Filename: d.Filename, Page: d.ScheduledPage, Excerpt: d.ScheduledExcerpt,
+				Field: "delivery date", Value: d.Scheduled.Format("2006-01-02")}
 		}
 	}
 
 	for _, c := range clusters {
-		row, findings, out := compare(key, c, latestSchedule, &res)
+		row, findings, out := compare(key, c, latestSchedule, scheduleFrom, &res)
 		res.Rows = append(res.Rows, row)
 		res.Findings = append(res.Findings, findings...)
 		if out != nil {
@@ -721,7 +730,7 @@ func labelSplitMaterials(clusters []*cluster) {
 
 // ---- comparing one material ----
 
-func compare(key string, c *cluster, schedule time.Time, res *Result) (Row, []Finding, *Outstanding) {
+func compare(key string, c *cluster, schedule time.Time, scheduleFrom *Evidence, res *Result) (Row, []Finding, *Outstanding) {
 	row := Row{Material: c.rep, Comparable: true}
 
 	// One unit for the material; units that cannot be compared stop the comparison.
@@ -827,6 +836,9 @@ func compare(key string, c *cluster, schedule time.Time, res *Result) (Row, []Fi
 	}
 	if ord != nil && base != nil && ord.Cmp(base) > 0 && !(inv != nil && rec != nil && inv.Cmp(rec) > 0) {
 		out = &Outstanding{Material: c.rep, Unit: row.Unit, Quantity: new(big.Rat).Sub(ord, base), Scheduled: schedule}
+		if !schedule.IsZero() {
+			out.ScheduledFrom = scheduleFrom
+		}
 	}
 	return row, findings, out
 }

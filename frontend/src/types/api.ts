@@ -238,6 +238,10 @@ export interface OutstandingItem {
   quantity: string
   /** YYYY-MM-DD, or null when no document gives a delivery date. */
   scheduled: string | null
+  /** The document, page and words the date was read from; null when there is no date. */
+  scheduledFrom: Evidence | null
+  /** True once the promised day has passed: a person should find out whether the balance arrived. Not a shortage. */
+  overdue: boolean
 }
 
 export interface WaitingDocument {

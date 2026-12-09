@@ -481,3 +481,41 @@ func TestMissingQuantityStaysMissing(t *testing.T) {
 		t.Error("an unreadable quantity should be raised as a question")
 	}
 }
+
+// The date a balance is promised for is a figure like any other: a person must be able to see which
+// document said it, on which page, in which words. When several documents give a date, the latest one
+// is the one used, and it is the one shown.
+func TestTheDateAPromisedBalanceIsDueNamesTheDocumentAndWordsItCameFrom(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	note := doc("dn", dn, "DN-1", item(bar, "lengths", "60"))
+	note.Scheduled, note.ScheduledPage, note.ScheduledExcerpt = day(2026, 12, 18), 1, "Part delivery. Balance of 40 lengths to follow on 18 Dec 2026."
+	earlier := doc("po", po, "PO-1", item(bar, "lengths", "100"))
+	earlier.Scheduled, earlier.ScheduledPage, earlier.ScheduledExcerpt = day(2026, 12, 8), 1, "Expected 08 Dec 2026"
+	r := run([]Doc{
+		earlier, note,
+		doc("g", grn, "G-1", item(bar, "lengths", "60")),
+		doc("i", inv, "I-1", item(bar, "lengths", "60")),
+	})
+	if len(r.Outstanding) != 1 {
+		t.Fatalf("outstanding = %+v", r.Outstanding)
+	}
+	o := r.Outstanding[0]
+	if !o.Scheduled.Equal(day(2026, 12, 18)) {
+		t.Fatalf("scheduled = %v, want the latest date, 18 Dec 2026", o.Scheduled)
+	}
+	f := o.ScheduledFrom
+	if f == nil || f.DocumentID != "dn" || f.Filename != "dn.pdf" || f.Page != 1 || f.Excerpt != note.ScheduledExcerpt || f.Value != "2026-12-18" {
+		t.Errorf("source of the date = %+v, want the delivery note, page 1, its words and 2026-12-18", f)
+	}
+}
+
+func TestABalanceWithNoDateHasNoSourceForOne(t *testing.T) {
+	bar := "12mm rebar, 12m"
+	r := run([]Doc{
+		doc("po", po, "PO-1", item(bar, "lengths", "100")),
+		doc("g", grn, "G-1", item(bar, "lengths", "60")),
+	})
+	if len(r.Outstanding) != 1 || r.Outstanding[0].ScheduledFrom != nil || !r.Outstanding[0].Scheduled.IsZero() {
+		t.Errorf("outstanding = %+v, want 40 with neither a date nor a source for one", r.Outstanding)
+	}
+}

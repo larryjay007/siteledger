@@ -12,10 +12,18 @@ const FIELDS: { key: Field; label: string; optional: boolean }[] = [
   { key: 'invoiced', label: 'Invoiced', optional: true },
 ]
 
+/** A delivery promised two weeks from the visitor's today, so the example is never already late. */
+function inTwoWeeks(): string {
+  const d = new Date()
+  d.setDate(d.getDate() + 14)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`
+}
+
 const PRESETS: { name: string; input: PlaygroundInput }[] = [
   { name: 'Everything agrees', input: { ordered: '100', dispatched: '100', received: '100', invoiced: '100', scheduled: '' } },
   { name: 'Received less', input: { ordered: '100', dispatched: '100', received: '92', invoiced: '100', scheduled: '' } },
-  { name: 'Delivery in two parts', input: { ordered: '100', dispatched: '60', received: '60', invoiced: '60', scheduled: '2026-12-18' } },
+  { name: 'Delivery in two parts', input: { ordered: '100', dispatched: '60', received: '60', invoiced: '60', scheduled: inTwoWeeks() } },
   { name: 'No invoice yet', input: { ordered: '100', dispatched: '100', received: '100', invoiced: '', scheduled: '' } },
 ]
 
@@ -168,7 +176,10 @@ export function Playground() {
               )}
               {!finding && outstanding && (
                 <p className="play__summary">
-                  {outstanding.quantity} {outstanding.unit} are still due{outstanding.scheduled ? `, promised for ${outstanding.scheduled}` : ', with no date given'}. That is not a shortage, and it is not flagged as one.
+                  {outstanding.quantity} {outstanding.unit} are still due{outstanding.scheduled ? `, promised for ${outstanding.scheduled}` : ', with no date given'}.{' '}
+                  {outstanding.overdue
+                    ? 'That day has passed, so it needs a person to find out whether it arrived. It is still not called a shortage.'
+                    : 'That is not a shortage, and it is not flagged as one.'}
                 </p>
               )}
               {!finding && !outstanding && result.questions.map((qn) => <p className="play__summary" key={qn}>{qn}</p>)}

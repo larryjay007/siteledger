@@ -144,7 +144,7 @@ func (h *handlers) reconcileAndRecord(ctx context.Context, projectID string) (re
 	if err != nil {
 		return reconciliationView{}, nil, err
 	}
-	view := buildReconciliation(buildMatches(in.docs, in.ext, in.decisions), in.docs, in.ext)
+	view := buildReconciliation(buildMatches(in.docs, in.ext, in.decisions), in.docs, in.ext, h.today())
 	if h.deps.Discrepancies == nil {
 		return view, nil, nil
 	}
@@ -396,7 +396,7 @@ func (h *handlers) getDashboard(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "building the dashboard", err)
 		return
 	}
-	view := buildReconciliation(buildMatches(in.docs, in.ext, in.decisions), in.docs, in.ext)
+	view := buildReconciliation(buildMatches(in.docs, in.ext, in.decisions), in.docs, in.ext, h.today())
 	recorded, err := h.deps.Discrepancies.SyncDiscrepancies(r.Context(), projectID, findingsToRecord(view))
 	if err != nil {
 		serverError(w, "recording findings for the dashboard", err)

@@ -131,9 +131,19 @@ function PurchaseResult({ projectId, p, onStatusChanged }: { projectId: string; 
             {p.outstanding.map((o) => (
               <li key={`${o.material}|${o.unit}`}>
                 {o.quantity} {o.unit} of {o.material}:{' '}
-                {o.scheduled !== null
-                  ? `scheduled for ${formatDay(o.scheduled)}. Not a shortage yet.`
-                  : 'no delivery date is given in the documents, so it is unable to be determined whether this is late.'}
+                {o.scheduled === null
+                  ? 'no delivery date is given in the documents, so it is unable to be determined whether this is late.'
+                  : o.overdue
+                    ? `promised for ${formatDay(o.scheduled)}, and that day has passed. Needs review: find out whether it arrived. It is not called a shortage, because nothing says it will not come.`
+                    : `scheduled for ${formatDay(o.scheduled)}. Not a shortage yet.`}
+                {o.scheduledFrom !== null && (
+                  <blockquote className="finding__excerpt">
+                    <Link to={`/projects/${projectId}/documents/${o.scheduledFrom.documentId}`}>{o.scheduledFrom.filename}</Link>
+                    {o.scheduledFrom.excerpt !== ''
+                      ? `, page ${o.scheduledFrom.page}: ${o.scheduledFrom.excerpt.replace(/\s+/g, ' ')}`
+                      : ': the date was typed in by hand, so there is no page text to show.'}
+                  </blockquote>
+                )}
               </li>
             ))}
           </ul>

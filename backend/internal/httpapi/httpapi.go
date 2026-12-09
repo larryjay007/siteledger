@@ -49,6 +49,9 @@ type Deps struct {
 	// Discrepancies keeps the reconciler's findings and a person's status for each. When nil,
 	// findings are shown but not recorded.
 	Discrepancies DiscrepancyStore
+	// Now tells the handlers what day it is, so a promised delivery date can be called overdue. When nil, the
+	// clock is used; tests give it a fixed day.
+	Now func() time.Time
 	// Copier makes an editable copy of the read-only demo. When nil, copying is off.
 	Copier   Copier
 	Database Pinger
@@ -63,6 +66,14 @@ type Deps struct {
 
 type handlers struct {
 	deps Deps
+}
+
+// today is the current time, from Deps.Now when it is set.
+func (h *handlers) today() time.Time {
+	if h.deps.Now != nil {
+		return h.deps.Now()
+	}
+	return time.Now()
 }
 
 // NewRouter builds the table that maps a request ("GET /api/health") to the function

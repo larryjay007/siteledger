@@ -62,7 +62,7 @@ func (h *handlers) playground(w http.ResponseWriter, r *http.Request) {
 		}
 		docs = append(docs, d)
 	}
-	writeJSON(w, http.StatusOK, toPurchaseView(reconcile.Reconcile("demo", "Demo purchase (synthetic)", docs)))
+	writeJSON(w, http.StatusOK, toPurchaseView(reconcile.Reconcile("demo", "Demo purchase (synthetic)", docs), h.today()))
 }
 
 func parseQuantity(s string, required bool) (*big.Rat, bool) {

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"siteledger/internal/store"
 )
@@ -52,7 +53,7 @@ func purchaseB(status string) ([]store.Document, map[string]store.Extraction) {
 }
 
 func reconcileFixture(docs []store.Document, ext map[string]store.Extraction) reconciliationView {
-	return buildReconciliation(buildMatches(docs, ext, nil), docs, ext)
+	return buildReconciliation(buildMatches(docs, ext, nil), docs, ext, testToday)
 }
 
 func TestReconciliationReportsTheEightLengths(t *testing.T) {
@@ -184,7 +185,7 @@ func TestAScheduledBalanceIsOutstandingWithItsDate(t *testing.T) {
 }
 
 func TestEmptyResultsAreListsNotNull(t *testing.T) {
-	body, _ := json.Marshal(buildReconciliation(matchesView{Transactions: []transactionView{}}, nil, nil))
+	body, _ := json.Marshal(buildReconciliation(matchesView{Transactions: []transactionView{}}, nil, nil, testToday))
 	if string(body) != `{"purchases":[]}` {
 		t.Errorf("body = %s", body)
 	}
@@ -457,7 +458,7 @@ func TestAPersonsConfirmedMatchCannotLiftAContradictedDocument(t *testing.T) {
 	// A confirmation is for a document that quotes nothing. Recorded anyway, it must not override a printed reference that disagrees.
 	decisions := []store.MatchDecision{{DocumentID: "inv", TransactionKey: "po:POS", Decision: "confirmed"}}
 	m := buildMatches(docs, ext, decisions)
-	v := buildReconciliation(m, docs, ext)
+	v := buildReconciliation(m, docs, ext, testToday)
 	p := v.Purchases[0]
 	if p.Rows[0].Invoiced != nil {
 		t.Errorf("a confirmed decision brought a contradicted invoice into the totals: %+v", p.Rows[0])
@@ -476,12 +477,12 @@ func TestAReferenceLessInvoiceTheUserConfirmedIsStillCounted(t *testing.T) {
 		t.Fatalf("the reference-less invoice should be suggested for a decision: %+v", m)
 	}
 	// Before the person decides it is not in the purchase and not counted.
-	if p := buildReconciliation(m, docs, ext).Purchases[0]; p.Rows[0].Invoiced != nil {
+	if p := buildReconciliation(m, docs, ext, testToday).Purchases[0]; p.Rows[0].Invoiced != nil {
 		t.Errorf("an undecided invoice was counted: %+v", p.Rows[0])
 	}
 	decisions := []store.MatchDecision{{DocumentID: "inv", TransactionKey: "po:POS", Decision: "confirmed"}}
 	m = buildMatches(docs, ext, decisions)
-	p := buildReconciliation(m, docs, ext).Purchases[0]
+	p := buildReconciliation(m, docs, ext, testToday).Purchases[0]
 	if p.Rows[0].Invoiced == nil || *p.Rows[0].Invoiced != "150" {
 		t.Fatalf("a confirmed match was not counted: %+v", p.Rows[0])
 	}
@@ -566,5 +567,124 @@ func TestTwoInvoicesWithOneNumberAndDifferentPricesAreHeldOutAndReported(t *test
 	// The documents are still in the project: nothing was removed.
 	if len(docs) != 5 {
 		t.Errorf("documents = %d", len(docs))
+	}
+}
+
+// "Today" is passed in, so these tests do not depend on the date they run on.
+var testToday = time.Date(2026, 12, 10, 14, 30, 0, 0, time.UTC)
+
+// partDelivered is scenario C: 100 ordered, 60 dispatched and received, and the delivery note's remarks
+// promise the balance on the given day (empty: no promise is printed anywhere).
+func partDelivered(promised string) ([]store.Document, map[string]store.Extraction) {
+	bar := "12mm rebar, 12m"
+	var docs []store.Document
+	ext := map[string]store.Extraction{}
+	for _, x := range []struct {
+		id, typ string
+		fields  map[string]string
+		qty     string
+	}{
+		{"po", "purchase_order", map[string]string{"reference": "PO-C"}, "100.0000"},
+		{"dn", "delivery_note", map[string]string{"reference": "DN-C", "po_reference": "PO-C"}, "60.0000"},
+		{"grn", "receiving_report", map[string]string{"reference": "G-C", "po_reference": "PO-C"}, "60.0000"},
+	} {
+		if x.id == "dn" && promised != "" {
+			x.fields["scheduled_delivery_date"] = promised
+		}
+		d, e := mdoc(x.id, x.id+".pdf", x.typ, "verified", x.fields, row(bar, "lengths", x.qty))
+		for i := range e.Fields {
+			if e.Fields[i].Name == "scheduled_delivery_date" {
+				page := 1
+				e.Fields[i].SourcePage = &page
+				e.Fields[i].SourceExcerpt = "Part delivery. Balance of 40 lengths to follow on 18 Dec 2026."
+			}
+		}
+		docs = append(docs, d)
+		ext[x.id] = e
+	}
+	return docs, ext
+}
+
+func TestABalanceIsOverdueOnlyOnceItsPromisedDayHasPassed(t *testing.T) {
+	cases := []struct {
+		today   string
+		overdue bool
+	}{
+		{"2026-12-10", false}, // well before
+		{"2026-12-17", false}, // the day before
+		{"2026-12-18", false}, // the promised day itself is not late yet
+		{"2026-12-19", true},  // the day after
+		{"2027-03-01", true},
+	}
+	for _, c := range cases {
+		today, _ := time.Parse("2006-01-02", c.today)
+		today = today.Add(13*time.Hour + 5*time.Minute) // the time of day must not matter
+		docs, ext := partDelivered("2026-12-18")
+		p := buildReconciliation(buildMatches(docs, ext, nil), docs, ext, today).Purchases[0]
+		if len(p.Outstanding) != 1 {
+			t.Fatalf("today %s: outstanding = %+v", c.today, p.Outstanding)
+		}
+		o := p.Outstanding[0]
+		if o.Overdue != c.overdue {
+			t.Errorf("today %s: overdue = %v, want %v", c.today, o.Overdue, c.overdue)
+		}
+		// Whatever the date, a promised balance is never reported as a mismatch or a shortage.
+		for _, f := range p.Findings {
+			if f.Kind == "quantity_mismatch" {
+				t.Errorf("today %s: a promised balance was reported as a mismatch: %+v", c.today, f)
+			}
+		}
+	}
+}
+
+func TestAPromisedDateComesWithTheWordsItWasReadFrom(t *testing.T) {
+	docs, ext := partDelivered("2026-12-18")
+	o := reconcileFixture(docs, ext).Purchases[0].Outstanding[0]
+	f := o.ScheduledFrom
+	if f == nil || f.Filename != "dn.pdf" || f.Page != 1 || !strings.Contains(f.Excerpt, "Balance of 40 lengths to follow on 18 Dec 2026") {
+		t.Errorf("the date's source = %+v, want the delivery note, page 1 and its words", f)
+	}
+}
+
+func TestABalanceWithNoPromisedDateIsNeverOverdue(t *testing.T) {
+	docs, ext := partDelivered("")
+	today := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	o := buildReconciliation(buildMatches(docs, ext, nil), docs, ext, today).Purchases[0].Outstanding[0]
+	if o.Overdue || o.Scheduled != nil || o.ScheduledFrom != nil {
+		t.Errorf("outstanding = %+v: with no date given nothing can be late, and there is no source to show", o)
+	}
+}
+
+// The clock reaches the answer a visitor gets, not only the pure function: the same stored documents are
+// "not late" on one day and "overdue" on the next, with nothing else changed.
+func TestTheServersClockDecidesWhetherAPromisedBalanceIsOverdue(t *testing.T) {
+	docs, ext := partDelivered("2026-12-18")
+	fd := &fakeDocuments{docs: map[string]store.Document{}}
+	for _, d := range docs {
+		fd.docs[d.ID] = d
+	}
+	for _, c := range []struct {
+		now     time.Time
+		overdue bool
+	}{
+		{time.Date(2026, 12, 18, 23, 59, 0, 0, time.UTC), false},
+		{time.Date(2026, 12, 19, 0, 1, 0, 0, time.UTC), true},
+	} {
+		now := c.now
+		router := NewRouter(Deps{
+			Projects:  &fakeProjects{getValue: store.Project{ID: testProject, Name: "P"}},
+			Documents: &extDocuments{fakeDocuments: fd, ext: ext},
+			Files:     mustLocal(t, t.TempDir()),
+			Matches:   &fakeMatchStore{},
+			Now:       func() time.Time { return now },
+		})
+		rec := serve(router, http.MethodGet, "/api/projects/"+testProject+"/reconciliation", "")
+		var v reconciliationView
+		if err := json.Unmarshal(rec.Body.Bytes(), &v); err != nil || len(v.Purchases) != 1 || len(v.Purchases[0].Outstanding) != 1 {
+			t.Fatalf("at %v: %d %s (%v)", c.now, rec.Code, rec.Body.String(), err)
+		}
+		if got := v.Purchases[0].Outstanding[0].Overdue; got != c.overdue {
+			t.Errorf("at %v: overdue = %v, want %v", c.now, got, c.overdue)
+		}
 	}
 }
