@@ -216,11 +216,11 @@ function FindingCard({ projectId, f, onStatusChanged }: { projectId: string; f: 
       {f.difference !== null && f.expected !== null && f.actual !== null && (
         <p className="finding__figures">
           <span className="finding__figure">
-            <span className="finding__figure-label">One document says</span>
+            <span className="finding__figure-label">{f.kind === 'amount_mismatch' ? 'Quantity × price' : 'One document says'}</span>
             <span className="finding__figure-value">{f.expected}</span>
           </span>
           <span className="finding__figure">
-            <span className="finding__figure-label">Another says</span>
+            <span className="finding__figure-label">{f.kind === 'amount_mismatch' ? 'Line total printed' : 'Another says'}</span>
             <span className="finding__figure-value">{f.actual}</span>
           </span>
           <span className="finding__figure finding__figure--gap">
