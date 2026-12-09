@@ -75,6 +75,15 @@ curl https://<api>/api/health          # {"database":"ok","service":"siteledger-
 Then open the Vercel address, open the demo project, and open a document: the PDF should appear beside
 its values. Upload a sample scenario, read it, confirm it, and look at the reconciliation.
 
+After every deploy, and before recording or presenting, run the read-only smoke check. It reads the live
+demo and prints PASS or FAIL for each number it should show (22 confirmed documents, 5 complete
+purchases, the 8-length difference worth 76,000.00, the triplicate invoice, the 40 lengths promised for
+18 Dec, and that a write is refused), and exits 1 if any fails:
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\smoke-live.ps1
+```
+
 ## How it starts
 
 The container starts as root only to make the mounted directory writable, then runs the server as the
