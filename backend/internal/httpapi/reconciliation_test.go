@@ -504,3 +504,67 @@ func TestConfirmedHeldAndWaitingAreThreeDifferentStates(t *testing.T) {
 		t.Errorf("an unconfirmed document was counted: %+v", p.Rows[0])
 	}
 }
+
+// Two documents that carry the same invoice number but show different prices must not be counted, and
+// the person must be told so in the place findings already appear. Made-up data throughout.
+func TestTwoInvoicesWithOneNumberAndDifferentPricesAreHeldOutAndReported(t *testing.T) {
+	docs, ext := clashFixture("Okafor Steel Ltd", "verified", "PO-S") // its invoice: 150 lengths at 12000
+	priced := func(qty, price string) store.LineItem {
+		it := row("12mm rebar, 12m", "lengths", qty)
+		it.UnitPrice = ptr(price)
+		return it
+	}
+	d2, e2 := mdoc("inv2", "05-invoice-copy.pdf", "invoice", "verified",
+		map[string]string{"supplier_name": "Okafor Steel Ltd", "project": "Lekki Phase 2", "reference": "INV-S", "po_reference": "PO-S"}, priced("150.0000", "12500.0000"))
+	docs, ext = append(docs, d2), func() map[string]store.Extraction { ext[d2.ID] = e2; return ext }()
+
+	p := reconcileFixture(docs, ext).Purchases[0]
+	if p.Rows[0].Invoiced != nil {
+		t.Fatalf("a copy nobody can vouch for reached the invoiced total: %+v", p.Rows[0])
+	}
+	if p.Complete {
+		t.Errorf("the purchase is reported complete while its invoice is held out")
+	}
+	var dup *findingView
+	for i, f := range p.Findings {
+		switch f.Kind {
+		case "possible_duplicate":
+			dup = &p.Findings[i]
+		case "quantity_mismatch", "price_mismatch", "amount_mismatch":
+			t.Errorf("a held copy produced %s: %+v", f.Kind, f)
+		}
+	}
+	if dup == nil || dup.Priority != "high" || !strings.HasSuffix(dup.Fingerprint, "|conflict") {
+		t.Fatalf("findings = %+v, want one high-priority conflicting-copies finding", p.Findings)
+	}
+	for _, want := range []string{"INV-S", "04-invoice.pdf", "05-invoice-copy.pdf", "unit price", "12000", "12500", "none of them is counted", "Needs review"} {
+		if !strings.Contains(dup.Summary, want) {
+			t.Errorf("the summary lacks %q: %s", want, dup.Summary)
+		}
+	}
+	// Both documents are in the evidence, down to the row and field.
+	docsSeen, priceFields := map[string]bool{}, 0
+	for _, e := range dup.Evidence {
+		docsSeen[e.DocumentID] = true
+		if e.Field == "unit price" && e.Excerpt != "" && e.LineItemID != "" {
+			priceFields++
+		}
+	}
+	if !docsSeen["inv"] || !docsSeen["inv2"] || priceFields != 2 {
+		t.Errorf("evidence = %+v", dup.Evidence)
+	}
+	// It is recorded for a person to decide on.
+	var recorded bool
+	for _, r := range findingsToRecord(reconcileFixture(docs, ext)) {
+		if r.Fingerprint == dup.Fingerprint && r.Kind == "possible_duplicate" {
+			recorded = true
+		}
+	}
+	if !recorded {
+		t.Errorf("the finding was not handed to the store")
+	}
+	// The documents are still in the project: nothing was removed.
+	if len(docs) != 5 {
+		t.Errorf("documents = %d", len(docs))
+	}
+}

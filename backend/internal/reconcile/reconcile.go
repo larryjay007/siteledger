@@ -204,8 +204,9 @@ func Reconcile(key, label string, docs []Doc) Result {
 		has[d.Type] = true
 	}
 
-	counted, dupFindings := dedupeInvoices(key, verified)
+	counted, heldCopies, dupFindings := dedupeInvoices(key, verified)
 	res.Findings = append(res.Findings, dupFindings...)
+	res.Excluded = append(res.Excluded, heldCopies...)
 
 	clusters := align(counted, &res)
 	var latestSchedule time.Time
@@ -254,68 +255,319 @@ func capitalised(s string) string {
 
 // ---- duplicates ----
 
-// dedupeInvoices keeps one copy of each invoice that arrived more than once (same document
-// number) and reports the repeats as a possible duplicate. The copies are never discarded
-// from the record: they are only not counted twice.
-func dedupeInvoices(key string, docs []Doc) (counted []Doc, findings []Finding) {
+// dedupeInvoices deals with an invoice that arrived more than once (the same document number).
+//
+//   - If every copy shows the same invoice data, the invoice is counted once and reported as a
+//     possible duplicate, as always.
+//   - If any two copies show different data, nothing says which is the genuine one, so none of them is
+//     counted until a person decides. They are returned as held out, with a finding that names the
+//     documents and what differs. Picking one (the first in whatever order they happened to arrive)
+//     would put a guess into the totals.
+//
+// The copies are never discarded from the record. The result does not depend on the order the
+// documents arrive in. Invoices without a number, and every other kind of document, pass through.
+func dedupeInvoices(key string, docs []Doc) (counted []Doc, held []Held, findings []Finding) {
 	groups := map[string][]Doc{}
 	var order []string
-	seen := map[string]bool{}
+	for _, d := range docs {
+		ref := match.NormRef(d.Reference)
+		if d.Type != Invoice || ref == "" {
+			continue
+		}
+		if _, ok := groups[ref]; !ok {
+			order = append(order, ref)
+		}
+		groups[ref] = append(groups[ref], d)
+	}
+	// A fixed order inside each group, so the same documents always give the same answer.
+	for _, g := range groups {
+		sort.SliceStable(g, func(i, j int) bool {
+			if g[i].Filename != g[j].Filename {
+				return g[i].Filename < g[j].Filename
+			}
+			return g[i].ID < g[j].ID
+		})
+	}
+	equivalent := map[string]bool{}
+	for _, ref := range order {
+		g := groups[ref]
+		same := true
+		for i := range g {
+			for j := i + 1; j < len(g); j++ {
+				if !sameInvoiceData(g[i], g[j]) {
+					same = false
+				}
+			}
+		}
+		equivalent[ref] = same
+		if len(g) < 2 {
+			continue
+		}
+		if same {
+			findings = append(findings, copiesFinding(key, ref, g))
+		} else {
+			findings = append(findings, conflictingCopiesFinding(key, ref, g))
+			for _, d := range g {
+				held = append(held, Held{DocumentID: d.ID, Filename: d.Filename, Type: d.Type,
+					Reason: fmt.Sprintf("it shares the invoice number %s with another document that shows different data", d.Reference)})
+			}
+		}
+	}
+
+	placed := map[string]bool{}
 	for _, d := range docs {
 		ref := match.NormRef(d.Reference)
 		if d.Type != Invoice || ref == "" {
 			counted = append(counted, d)
 			continue
 		}
-		groups[ref] = append(groups[ref], d)
-		if !seen[ref] {
-			seen[ref] = true
-			order = append(order, ref)
-			counted = append(counted, d) // the first copy counts
-		}
-	}
-	for _, ref := range order {
-		g := groups[ref]
-		if len(g) < 2 {
+		if placed[ref] {
 			continue
 		}
-		var names []string
-		var ev []Evidence
-		same := true
-		for _, d := range g {
-			names = append(names, d.Filename)
-			e := Evidence{DocumentID: d.ID, Filename: d.Filename, Page: 1, Excerpt: "Invoice " + d.Reference, Field: "reference", Value: d.Reference}
-			if len(d.Items) > 0 {
-				e.Page, e.Excerpt, e.LineItemID = max(d.Items[0].Page, 1), d.Items[0].Excerpt, d.Items[0].ID
-			}
-			ev = append(ev, e)
-			if !sameQuantities(g[0], d) {
-				same = false
-			}
+		placed[ref] = true
+		if equivalent[ref] {
+			counted = append(counted, groups[ref][0]) // the copies agree, so which one is counted changes nothing
 		}
-		summary := fmt.Sprintf("Invoice %s arrived %d times (%s). It is counted once. Needs review: confirm these are copies of one invoice.", g[0].Reference, len(g), strings.Join(names, ", "))
-		if !same {
-			summary += " The copies do not show the same quantities."
-		}
-		findings = append(findings, Finding{
-			Kind: PossibleDuplicate, Priority: "medium", Summary: summary,
-			Fingerprint: strings.Join([]string{PossibleDuplicate, key, ref}, "|"), Evidence: ev,
-		})
 	}
-	return counted, findings
+	return counted, held, findings
 }
 
-func sameQuantities(a, b Doc) bool {
+// copiesFinding is the finding for copies that agree: counted once, worth a look.
+func copiesFinding(key, ref string, g []Doc) Finding {
+	var names []string
+	var ev []Evidence
+	for _, d := range g {
+		names = append(names, d.Filename)
+		ev = append(ev, invoiceEvidence(d))
+	}
+	return Finding{
+		Kind: PossibleDuplicate, Priority: "medium",
+		Summary:     fmt.Sprintf("Invoice %s arrived %d times (%s). It is counted once. Needs review: confirm these are copies of one invoice.", g[0].Reference, len(g), strings.Join(names, ", ")),
+		Fingerprint: strings.Join([]string{PossibleDuplicate, key, ref}, "|"), Evidence: ev,
+	}
+}
+
+// conflictingCopiesFinding is the finding for copies that do not agree. It says what differs and that
+// none is counted, and accuses nobody: two documents with one number and different contents may be a
+// correction, a re-issue, a misread or a typing slip.
+func conflictingCopiesFinding(key, ref string, g []Doc) Finding {
+	var names []string
+	var ev []Evidence
+	for _, d := range g {
+		names = append(names, d.Filename)
+		ev = append(ev, invoiceEvidence(d))
+	}
+	var diffs []difference
+	for i := range g {
+		for j := i + 1; j < len(g); j++ {
+			if !sameInvoiceData(g[i], g[j]) {
+				diffs = append(diffs, differencesBetween(g[i], g[j])...)
+			}
+		}
+	}
+	var told []string
+	for n, d := range diffs {
+		if n < 3 {
+			told = append(told, d.text)
+		}
+		if n < 8 {
+			ev = append(ev, d.evidence...)
+		}
+	}
+	summary := fmt.Sprintf("Invoice %s arrived %d times (%s), and the copies show different information", g[0].Reference, len(g), strings.Join(names, ", "))
+	if len(told) > 0 {
+		summary += ": " + strings.Join(told, "; ")
+		if len(diffs) > len(told) {
+			summary += fmt.Sprintf("; and %d more difference(s)", len(diffs)-len(told))
+		}
+	}
+	summary += ". It cannot be told which copy is right, so none of them is counted until a person checks. The documents are all kept. Needs review."
+	return Finding{
+		Kind: PossibleDuplicate, Priority: "high", Summary: summary,
+		Fingerprint: strings.Join([]string{PossibleDuplicate, key, ref, "conflict"}, "|"), Evidence: ev,
+	}
+}
+
+func invoiceEvidence(d Doc) Evidence {
+	e := Evidence{DocumentID: d.ID, Filename: d.Filename, Page: 1, Excerpt: "Invoice " + d.Reference, Field: "reference", Value: d.Reference}
+	if len(d.Items) > 0 {
+		e.Page, e.Excerpt, e.LineItemID = max(d.Items[0].Page, 1), d.Items[0].Excerpt, d.Items[0].ID
+	}
+	return e
+}
+
+// ---- are two copies the same invoice data? ----
+
+// sameInvoiceData reports whether two documents show the same rows, whatever order the rows are in:
+// every row of one pairs with exactly one row of the other, and paired rows agree (see sameRow). Rows
+// are not compared by position.
+func sameInvoiceData(a, b Doc) bool {
 	if len(a.Items) != len(b.Items) {
 		return false
 	}
-	for i := range a.Items {
-		x, y := a.Items[i].Quantity, b.Items[i].Quantity
-		if (x == nil) != (y == nil) || (x != nil && x.Cmp(y) != 0) {
+	return pairsOneToOne(len(a.Items), func(i, j int) bool { return sameRow(a.Items[i], b.Items[j]) })
+}
+
+// pairsOneToOne reports whether n things on one side can each be paired with a different one of n things
+// on the other, where ok says which pairs are allowed. A thing may be allowed with several partners (the
+// material rule is not exact), so taking the first partner found is not enough: this finds a complete
+// pairing if one exists, whichever order the rows are listed in (augmenting paths).
+func pairsOneToOne(n int, ok func(i, j int) bool) bool {
+	owner := make([]int, n) // for each thing on the right, the thing on the left paired with it, or -1
+	for i := range owner {
+		owner[i] = -1
+	}
+	var pair func(i int, seen []bool) bool
+	pair = func(i int, seen []bool) bool {
+		for j := 0; j < n; j++ {
+			if seen[j] || !ok(i, j) {
+				continue
+			}
+			seen[j] = true
+			if owner[j] == -1 || pair(owner[j], seen) {
+				owner[j] = i
+				return true
+			}
+		}
+		return false
+	}
+	for i := 0; i < n; i++ {
+		if !pair(i, make([]bool, n)) {
 			return false
 		}
 	}
 	return true
+}
+
+// sameRow is true when two rows describe the same line of an invoice: the same material (by the very
+// rule used to align materials elsewhere, so the two stages cannot disagree), the same unit, and the
+// same quantity, unit price and printed total. A figure missing from both is the same; a figure on one
+// and not the other is not: that cannot be told to be the same, so it is not assumed to be.
+func sameRow(a, b Item) bool {
+	return sameMaterialText(a, b) && match.SameUnit(a.Unit, b.Unit) &&
+		sameNumber(a.Quantity, b.Quantity) && sameNumber(a.UnitPrice, b.UnitPrice) && sameNumber(a.Total, b.Total)
+}
+
+func sameNumber(x, y *big.Rat) bool {
+	if x == nil || y == nil {
+		return x == nil && y == nil
+	}
+	return x.Cmp(y) == 0
+}
+
+func squash(s string) string { return strings.Join(strings.Fields(strings.ToLower(s)), " ") }
+
+// sameMaterialText: the same words after tidying case and spacing, or the same material by the
+// matcher's own rule (which also reads sizes, grades and specifications).
+func sameMaterialText(a, b Item) bool {
+	if squash(a.Description) == squash(b.Description) && squash(a.Specification) == squash(b.Specification) {
+		return true
+	}
+	_, fit := match.MaterialFit(a.Description, a.Specification, b.Description, b.Specification)
+	return fit == match.FitCompatible
+}
+
+// ---- what differs between two copies ----
+
+type difference struct {
+	text     string
+	evidence []Evidence
+}
+
+func figure(r *big.Rat) string {
+	if r == nil {
+		return "not shown"
+	}
+	return Q(r)
+}
+
+func rowEvidenceFor(d Doc, it Item, field, value string) Evidence {
+	return Evidence{DocumentID: d.ID, Filename: d.Filename, LineItemID: it.ID, Page: max(it.Page, 1), Excerpt: it.Excerpt, Field: field, Value: value}
+}
+
+// differencesBetween lists what differs between two copies, for the person reading the finding. It
+// pairs rows by material and prefers the row with the same quantity, then reports each figure that
+// does not agree, and any row that has no partner. It only explains: whether the copies count is
+// decided by sameInvoiceData.
+func differencesBetween(a, b Doc) []difference {
+	usedB := make([]bool, len(b.Items))
+	var out []difference
+	partner := func(it Item, loose bool) int {
+		best := -1
+		for j, o := range b.Items {
+			if usedB[j] {
+				continue
+			}
+			ok := sameMaterialText(it, o)
+			if loose {
+				ok = match.MaterialSimilarity(it.Description, o.Description) >= match.MaterialThreshold
+			}
+			if !ok {
+				continue
+			}
+			if best == -1 {
+				best = j
+			}
+			if sameNumber(it.Quantity, o.Quantity) {
+				return j
+			}
+		}
+		return best
+	}
+	unmatched := []int{}
+	partners := make([]int, len(a.Items))
+	for i, it := range a.Items {
+		partners[i] = partner(it, false)
+		if partners[i] >= 0 {
+			usedB[partners[i]] = true
+		} else {
+			unmatched = append(unmatched, i)
+		}
+	}
+	for _, i := range unmatched {
+		partners[i] = partner(a.Items[i], true) // the same words, but not the same specification
+		if partners[i] >= 0 {
+			usedB[partners[i]] = true
+		}
+	}
+	for i, it := range a.Items {
+		j := partners[i]
+		if j < 0 {
+			out = append(out, difference{
+				text:     fmt.Sprintf("the row %q is on %s but has no matching row on %s", it.Description, a.Filename, b.Filename),
+				evidence: []Evidence{rowEvidenceFor(a, it, "row", it.Description)}})
+			continue
+		}
+		o := b.Items[j]
+		add := func(what, x, y string) {
+			out = append(out, difference{
+				text:     fmt.Sprintf("the %s of %q is %s on %s but %s on %s", what, it.Description, x, a.Filename, y, b.Filename),
+				evidence: []Evidence{rowEvidenceFor(a, it, what, x), rowEvidenceFor(b, o, what, y)}})
+		}
+		if !sameNumber(it.Quantity, o.Quantity) {
+			add("quantity", figure(it.Quantity), figure(o.Quantity))
+		}
+		if !sameNumber(it.UnitPrice, o.UnitPrice) {
+			add("unit price", figure(it.UnitPrice), figure(o.UnitPrice))
+		}
+		if !sameNumber(it.Total, o.Total) {
+			add("line total", figure(it.Total), figure(o.Total))
+		}
+		if !match.SameUnit(it.Unit, o.Unit) {
+			add("unit", orWord(it.Unit, "not shown"), orWord(o.Unit, "not shown"))
+		}
+		if !sameMaterialText(it, o) {
+			add("specification", orWord(it.Specification, "not shown"), orWord(o.Specification, "not shown"))
+		}
+	}
+	for j, o := range b.Items {
+		if !usedB[j] {
+			out = append(out, difference{
+				text:     fmt.Sprintf("the row %q is on %s but has no matching row on %s", o.Description, b.Filename, a.Filename),
+				evidence: []Evidence{rowEvidenceFor(b, o, "row", o.Description)}})
+		}
+	}
+	return out
 }
 
 // ---- aligning rows into materials ----
