@@ -43,6 +43,7 @@ const (
 	PriceMismatch     = "price_mismatch"
 	MissingDocument   = "missing_document"
 	PossibleDuplicate = "possible_duplicate"
+	AmountMismatch    = "amount_mismatch"
 )
 
 // Item is one material row of a document. Quantity and UnitPrice are nil when the document
@@ -57,8 +58,16 @@ type Item struct {
 	Unit          string
 	Quantity      *big.Rat
 	UnitPrice     *big.Rat
-	Page          int
-	Excerpt       string
+	// Total is the line total printed on the row, nil when the row shows none or it could not be read.
+	// It exists so the row's own arithmetic can be checked: quantity times unit price against this.
+	Total *big.Rat
+	// Line is the row's position on its document (1, 2, ...), 0 when unknown. It names the row in a
+	// finding's fingerprint, which must survive the row being read again.
+	Line int
+	// Verified is true when a person has confirmed this row's values.
+	Verified bool
+	Page     int
+	Excerpt  string
 }
 
 // Doc is one document of the purchase.
@@ -146,7 +155,9 @@ func Q(r *big.Rat) string {
 	if r.IsInt() {
 		return r.Num().String()
 	}
-	return strings.TrimRight(strings.TrimRight(r.FloatString(4), "0"), ".")
+	// Eight places, not four: quantity and price carry up to four each, so their product can carry
+	// eight, and an exact figure must not be shown rounded.
+	return strings.TrimRight(strings.TrimRight(r.FloatString(8), "0"), ".")
 }
 
 // Reconcile works out one purchase. key and label name it (as the matcher does).
@@ -188,6 +199,7 @@ func Reconcile(key, label string, docs []Doc) Result {
 		}
 	}
 
+	res.Findings = append(res.Findings, amountMismatches(counted)...)
 	res.Findings = append(res.Findings, missingDocuments(key, counted, has, waiting)...)
 
 	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
@@ -562,6 +574,74 @@ func evidenceOf(ms []member, field string, value func(Item) *big.Rat) []Evidence
 			Page: max(m.item.Page, 1), Excerpt: m.item.Excerpt, Field: field, Value: Q(v)})
 	}
 	return out
+}
+
+// ---- a row's own arithmetic ----
+
+// amountMismatches checks each row of the confirmed documents: quantity times unit price must equal the
+// line total printed on the row. The comparison is exact (fractions, never floating point) and made
+// only when the row is confirmed and shows all three values; a value that is missing, unreadable or
+// not confirmed is never guessed, so such a row produces no finding at all.
+//
+// A difference is a reason to look, not a verdict: a discount, an adjustment, a price quoted per
+// another unit or a typing slip on the paper could each explain it. The finding says so.
+func amountMismatches(docs []Doc) []Finding {
+	var out []Finding
+	for _, d := range docs {
+		if !d.Verified {
+			continue
+		}
+		for n, it := range d.Items {
+			if !it.Verified || it.Quantity == nil || it.UnitPrice == nil || it.Total == nil {
+				continue
+			}
+			expected := new(big.Rat).Mul(it.Quantity, it.UnitPrice)
+			if expected.Cmp(it.Total) == 0 {
+				continue
+			}
+			diff := new(big.Rat).Abs(new(big.Rat).Sub(it.Total, expected))
+			line := it.Line
+			if line == 0 {
+				line = n + 1
+			}
+			// Printed higher than the arithmetic gives, on an invoice, is the case that costs money.
+			prio := "medium"
+			if d.Type == Invoice && it.Total.Cmp(expected) > 0 {
+				prio = "high"
+			}
+			out = append(out, Finding{
+				Kind: AmountMismatch, Priority: prio, Material: it.Description,
+				Expected: expected, Actual: it.Total, Difference: diff,
+				// The row is named by its document and position, so the same finding is the same finding
+				// on every run, and two rows of one document (even of one material) never share one.
+				Fingerprint: strings.Join([]string{AmountMismatch, d.ID, fmt.Sprint(line)}, "|"),
+				Summary: fmt.Sprintf("On %s, row %d (%s): %s multiplied by %s is %s, but the line total printed is %s: a difference of %s. A discount, an adjustment, a price quoted per another unit or a typing slip could explain it. Needs review.",
+					docLabel(d), line, it.Description, Q(it.Quantity), Q(it.UnitPrice), Q(expected), Q(it.Total), Q(diff)),
+				Evidence: []Evidence{
+					rowEvidence(d, it, "quantity", it.Quantity),
+					rowEvidence(d, it, "unit price", it.UnitPrice),
+					rowEvidence(d, it, "line total", it.Total),
+				},
+			})
+		}
+	}
+	return out
+}
+
+func rowEvidence(d Doc, it Item, field string, v *big.Rat) Evidence {
+	return Evidence{DocumentID: d.ID, Filename: d.Filename, LineItemID: it.ID, Page: max(it.Page, 1), Excerpt: it.Excerpt, Field: field, Value: Q(v)}
+}
+
+// docLabel names a document the way a person would: its kind and its own number, or its file.
+func docLabel(d Doc) string {
+	kind := map[string]string{PurchaseOrder: "the purchase order", DeliveryNote: "the delivery note", ReceivingReport: "the receiving report", Invoice: "the invoice"}[d.Type]
+	switch {
+	case kind != "" && d.Reference != "":
+		return kind + " " + d.Reference
+	case d.Filename != "":
+		return d.Filename
+	}
+	return "a document"
 }
 
 // ---- missing documents ----

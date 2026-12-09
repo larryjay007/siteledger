@@ -1022,3 +1022,104 @@ func TestDocumentsCarryTheirOwnNumberOnceOneIsKnown(t *testing.T) {
 		t.Fatalf("a corrected number must show the correction: %+v", got.Reference)
 	}
 }
+
+// An amount_mismatch finding is kept like any other: the person's decision and notes survive the
+// reconciler running again, and the database accepts every decision the person can make on it.
+func TestAnAmountMismatchKeepsAPersonsDecisionAcrossReconciliations(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	str := func(v string) *string { return &v }
+	amount := func(fp, summary string, expected, printed, diff string) Finding {
+		f := finding(fp, summary, "high", str(expected), str(printed), str(diff))
+		f.Kind, f.Unit = "amount_mismatch", ""
+		f.Evidence = json.RawMessage(`[{"documentId":"inv","lineItemId":"r1","page":1,"excerpt":"100 9,500.00 960,000.00","field":"line total","value":"960000"}]`)
+		return f
+	}
+	fpA, fpB := "amount_mismatch|inv|1", "amount_mismatch|inv|2"
+
+	got, err := s.SyncDiscrepancies(ctx, p.ID, []Finding{
+		amount(fpA, "row 1 differs by 10000", "950000", "960000", "10000"),
+		amount(fpB, "row 2 differs by 5000", "475000", "480000", "5000"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 {
+		t.Fatalf("first run recorded %d findings, want 2", len(got))
+	}
+	ids := map[string]string{}
+	for _, d := range got {
+		ids[d.Fingerprint] = d.ID
+		if d.Kind != "amount_mismatch" || d.Status != StatusNeedsReview || !d.Active {
+			t.Errorf("recorded %+v, want an active amount_mismatch needing review", d)
+		}
+		if d.Fingerprint == fpA && *d.Expected != "950000.0000" {
+			t.Errorf("expected amount stored as %q", *d.Expected)
+		}
+	}
+
+	// Every decision a person can make is accepted for it.
+	for _, st := range []string{StatusUnderInvestigation, StatusUnableToDetermine, StatusResolved, StatusExplained} {
+		if _, err := s.SetDiscrepancyStatus(ctx, p.ID, ids[fpA], st, "checked the delivery note"); err != nil {
+			t.Fatalf("decision %q: %v", st, err)
+		}
+	}
+
+	// The reconciler runs again with identical facts: the decision and the notes stay, the history grows by nothing.
+	before := eventTypes(t, s, p.ID, ids[fpA])
+	got, err = s.SyncDiscrepancies(ctx, p.ID, []Finding{
+		amount(fpA, "row 1 differs by 10000", "950000.00", "960000", "10000"),
+		amount(fpB, "row 2 differs by 5000", "475000", "480000", "5000"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range got {
+		if d.ID != ids[d.Fingerprint] {
+			t.Errorf("a repeated run created a new record for %s", d.Fingerprint)
+		}
+		switch d.Fingerprint {
+		case fpA:
+			if d.Status != StatusExplained {
+				t.Errorf("the person's decision was lost: %q", d.Status)
+			}
+		case fpB:
+			if d.Status != StatusNeedsReview {
+				t.Errorf("the other row's status changed: %q", d.Status)
+			}
+		}
+	}
+	if after := eventTypes(t, s, p.ID, ids[fpA]); len(after) != len(before) {
+		t.Errorf("an unchanged re-run changed the history: %v -> %v", before, after)
+	}
+
+	// The printed total is corrected on the paper and the row is confirmed again: the finding goes away
+	// but stays, inactive, with its decision and history; if it returns, so does the decision.
+	got, _ = s.SyncDiscrepancies(ctx, p.ID, []Finding{amount(fpB, "row 2 differs by 5000", "475000", "480000", "5000")})
+	for _, d := range got {
+		if d.Fingerprint == fpA && (d.Active || d.Status != StatusExplained) {
+			t.Errorf("a finding that went away = %+v, want inactive with its decision", d)
+		}
+	}
+	got, _ = s.SyncDiscrepancies(ctx, p.ID, []Finding{
+		amount(fpA, "row 1 differs by 10000", "950000", "960000", "10000"),
+		amount(fpB, "row 2 differs by 5000", "475000", "480000", "5000"),
+	})
+	for _, d := range got {
+		if d.Fingerprint == fpA && (!d.Active || d.Status != StatusExplained) {
+			t.Errorf("a finding that came back = %+v, want active with its decision", d)
+		}
+	}
+	_, events, _ := s.GetDiscrepancy(ctx, p.ID, ids[fpA])
+	var notes int
+	for _, e := range events {
+		if e.EventType == "status_changed" && e.Note == "checked the delivery note" {
+			notes++
+		}
+	}
+	if notes != 4 {
+		t.Errorf("the person's four notes should all still be in the history, found %d", notes)
+	}
+}

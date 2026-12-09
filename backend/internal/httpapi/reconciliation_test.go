@@ -281,3 +281,70 @@ func TestADifferentSizeOfTheSameBarIsNotAddedToTheOrdersRow(t *testing.T) {
 		t.Errorf("questions = %v, want one about the 16mm bar", p.Questions)
 	}
 }
+
+// The printed line total must travel from the stored row to the finding: this is the whole path
+// short of the database. Before it did, the total was read, checked once as a warning, and then lost.
+func TestAPrintedLineTotalThatDisagreesBecomesAnEvidenceLinkedFinding(t *testing.T) {
+	priced := func(id, qty, price, total string, verified bool) store.LineItem {
+		it := row("12mm rebar, 12m", "lengths", qty)
+		it.ID, it.LineNumber, it.Verified = id, 1, verified
+		it.UnitPrice, it.Total = ptr(price), ptr(total)
+		it.SourcePage = ptr(2)
+		it.SourceExcerpt = "1   12mm rebar, 12m   " + qty + "  lengths   " + price + "   " + total
+		return it
+	}
+	build := func(inv store.LineItem) reconciliationView {
+		poD, poE := mdoc("po", "01-po.pdf", "purchase_order", "verified", map[string]string{"reference": "PO-A"}, priced("po-1", "100.0000", "9500.0000", "950000.0000", true))
+		inD, inE := mdoc("inv", "04-invoice.pdf", "invoice", "verified", map[string]string{"reference": "INV-A", "po_reference": "PO-A"}, inv)
+		return reconcileFixture([]store.Document{poD, inD}, map[string]store.Extraction{poD.ID: poE, inD.ID: inE})
+	}
+
+	v := build(priced("inv-1", "100.0000", "9500.0000", "960000.0000", true))
+	var amount []findingView
+	for _, f := range v.Purchases[0].Findings {
+		if f.Kind == "amount_mismatch" {
+			amount = append(amount, f)
+		}
+	}
+	if len(amount) != 1 {
+		t.Fatalf("findings = %+v, want exactly one amount_mismatch", v.Purchases[0].Findings)
+	}
+	f := amount[0]
+	if *f.Expected != "950000" || *f.Actual != "960000" || *f.Difference != "10000" || !strings.Contains(f.Summary, "Needs review") {
+		t.Errorf("finding = %+v", f)
+	}
+	fields := map[string]string{}
+	for _, e := range f.Evidence {
+		fields[e.Field] = e.Value
+		if e.DocumentID != "inv" || e.LineItemID != "inv-1" || e.Page != 2 || !strings.Contains(e.Excerpt, "960000.0000") {
+			t.Errorf("evidence does not point at the stored row: %+v", e)
+		}
+	}
+	if len(f.Evidence) != 3 || fields["quantity"] != "100" || fields["unit price"] != "9500" || fields["line total"] != "960000" {
+		t.Errorf("evidence = %+v", f.Evidence)
+	}
+
+	// It is recorded for the person to decide on, under its own kind.
+	recs := findingsToRecord(v)
+	var found bool
+	for _, r := range recs {
+		if r.Kind == "amount_mismatch" && r.Fingerprint == f.Fingerprint && strings.Contains(string(r.Evidence), "line total") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the finding was not handed to the store: %+v", recs)
+	}
+
+	// The same row, but not confirmed by a person, or with no printed total: nothing is invented.
+	unconfirmed := priced("inv-1", "100.0000", "9500.0000", "960000.0000", false)
+	noTotal := priced("inv-1", "100.0000", "9500.0000", "960000.0000", true)
+	noTotal.Total = nil
+	for name, it := range map[string]store.LineItem{"unconfirmed row": unconfirmed, "no printed total": noTotal} {
+		for _, g := range build(it).Purchases[0].Findings {
+			if g.Kind == "amount_mismatch" {
+				t.Errorf("%s: a finding was made: %+v", name, g)
+			}
+		}
+	}
+}
