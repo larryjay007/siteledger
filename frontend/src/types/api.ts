@@ -140,6 +140,8 @@ export interface LineItemInput {
 
 /** A document as the matches screen shows it. */
 export interface MatchDoc {
+  /** Why the document is where it is, when that is not obvious. */
+  note?: string
   documentId: string
   filename: string
   type: DocumentType | ''

@@ -31,6 +31,8 @@ type matchDoc struct {
 	// Verified is true once a person has confirmed the document's values. Matching works on
 	// what was read; reconciliation will use confirmed values only.
 	Verified bool `json:"verified"`
+	// Note says, in words, why the document is where it is when that is not obvious.
+	Note string `json:"note,omitempty"`
 }
 
 type linkView struct {
@@ -43,6 +45,11 @@ type linkView struct {
 	// Conflicts are the contradictions behind a "conflicting" strength, kept apart from the other
 	// reasons so the reconciliation can say exactly what does not agree. Not sent to the page.
 	Conflicts []string `json:"-"`
+	// Rows, when not nil, are the rows of a document naming several purchase orders that belong to this
+	// purchase; only they are counted here (indexes into the document's rows). MultiOrder marks such a
+	// document held out because its rows are not all assigned to a purchase yet. Neither is sent.
+	Rows       []int `json:"-"`
+	MultiOrder bool  `json:"-"`
 }
 
 type transactionView struct {
@@ -141,6 +148,27 @@ func buildMatches(docs []store.Document, ext map[string]store.Extraction, decisi
 		view.Transactions = append(view.Transactions, tv)
 	}
 
+	// A document that names several purchase orders is not in any purchase whole: each purchase it names
+	// gets its own rows, or the document is held out of all of them (see match.Multi).
+	for _, mu := range res.Multi {
+		if len(mu.Parts) == 0 {
+			d := describe(mu.DocID)
+			d.Note = "It names several purchase orders (" + strings.Join(mu.Refs, ", ") + "), and none of them is a purchase order in this project yet. Upload those orders, or check the numbers on the review page."
+			view.Unmatched = append(view.Unmatched, d)
+			continue
+		}
+		for _, part := range mu.Parts {
+			at, ok := txIndex[part.TransactionKey]
+			if !ok {
+				continue
+			}
+			l := part.Link
+			tv := &view.Transactions[at]
+			tv.Documents = append(tv.Documents, linkView{matchDoc: describe(mu.DocID), Strength: string(l.Strength), Basis: "reference",
+				Reasons: l.Reasons, Conflicts: l.Conflicts, Rows: l.Rows, MultiOrder: l.MultiOrder})
+		}
+	}
+
 	suggested := map[string]match.Suggestion{}
 	for _, s := range res.Suggestions {
 		suggested[s.DocID] = s
@@ -231,7 +259,7 @@ func toMatchDoc(d store.Document, ex store.Extraction) match.Doc {
 		}
 	}
 	for _, it := range ex.Items {
-		item := match.Item{Description: it.Description, Specification: it.Specification, Unit: it.Unit}
+		item := match.Item{Description: it.Description, Specification: it.Specification, Unit: it.Unit, PORef: it.POReference}
 		if it.Quantity != nil {
 			if q, ok := new(big.Rat).SetString(*it.Quantity); ok {
 				item.Quantity = q

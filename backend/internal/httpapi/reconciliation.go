@@ -99,6 +99,17 @@ func buildReconciliation(m matchesView, docs []store.Document, ext map[string]st
 		var rdocs []reconcile.Doc
 		for _, l := range p.Documents {
 			rd := toReconcileDoc(byID[l.DocumentID], ext[l.DocumentID])
+			// A document naming several purchase orders counts here only with the rows that name this one.
+			if l.Rows != nil {
+				var mine []reconcile.Item
+				for _, i := range l.Rows {
+					if i >= 0 && i < len(rd.Items) {
+						mine = append(mine, rd.Items[i])
+					}
+				}
+				rd.Items = mine
+			}
+			rd.MultiOrder = l.MultiOrder
 			// The matcher found this document contradicting the purchase it is tied to. It is held out of
 			// the figures (and said so), never counted silently. A person's confirmed match cannot lift this:
 			// those only place documents that quote nothing, and this one quotes something that disagrees.

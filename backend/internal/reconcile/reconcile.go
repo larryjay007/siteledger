@@ -82,9 +82,12 @@ type Doc struct {
 	// Excluded, when not empty, holds a confirmed document out of the figures and says why (what in it
 	// contradicts the rest of the purchase). It is different from a document nobody has confirmed yet:
 	// this one was confirmed, and is still left out until the contradiction is dealt with.
-	Excluded  string
-	Scheduled time.Time // a later delivery this document promises; zero if none
-	Items     []Item
+	Excluded string
+	// MultiOrder says the document was held out because it names several purchase orders and its rows
+	// are not all assigned to one yet; Excluded then lists what is missing.
+	MultiOrder bool
+	Scheduled  time.Time // a later delivery this document promises; zero if none
+	Items      []Item
 }
 
 // Evidence is one figure a finding was built from, with where to find it on the paper.
@@ -245,6 +248,10 @@ func heldQuestion(d Doc) string {
 	name := docLabel(d)
 	if d.Filename != "" && name != d.Filename {
 		name += " (" + d.Filename + ")"
+	}
+	if d.MultiOrder {
+		return fmt.Sprintf("%s is not counted in this purchase. It names several purchase orders, and %s. Open it on the review page, give each row its purchase order in \"Purchase order of this row\", and confirm it again. Until then none of its figures are counted in any purchase.",
+			capitalised(name), d.Excluded)
 	}
 	return fmt.Sprintf("%s is not counted in this purchase: it is tied to it by a number printed on it, but something on it does not agree with the rest (%s). Its figures are left out until a person checks it. If a value was misread, correct it on the review page and confirm the document again; if it really belongs to another purchase, it stays out of this one.",
 		capitalised(name), d.Excluded)

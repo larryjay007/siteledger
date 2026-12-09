@@ -120,7 +120,8 @@ export function PurchasesSection({ projectId, documents, onChanged }: Props) {
               <ul className="plain-list">
                 {view.unmatched.map((d) => (
                   <li key={d.documentId}>
-                    <DocLink projectId={projectId} doc={d} />: nothing links it to a purchase. Check its order number on the review page.
+                    <DocLink projectId={projectId} doc={d} />:{' '}
+                    {d.note ?? 'nothing links it to a purchase. Check its order number on the review page.'}
                   </li>
                 ))}
                 {view.notReady.map((n) => (

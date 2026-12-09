@@ -65,6 +65,7 @@ type Item struct {
 	Specification string
 	Unit          string
 	Quantity      *big.Rat // nil when the document does not show one
+	PORef         string   // the purchase order this row itself names; empty when it names none
 }
 
 // Doc is what the matcher needs to know about one document. Empty strings and a zero Date
@@ -87,6 +88,12 @@ type Link struct {
 	Strength Strength
 	Explicit bool // true: tied by a printed reference
 	Reasons  []string
+	// Rows, when not nil, are the rows (indexes into Doc.Items) of a document that names several
+	// purchase orders which belong to THIS purchase; only they count here. Nil means the whole document.
+	Rows []int
+	// MultiOrder marks a link held out because the document names several purchase orders and its rows
+	// cannot all be assigned to one yet. Conflicts then lists what is missing.
+	MultiOrder bool
 	// Conflicts are the contradictions alone (also included in Reasons): what makes the link
 	// "conflicting". Empty for every other strength.
 	Conflicts []string
@@ -113,16 +120,50 @@ type Suggestion struct {
 	Candidates []Candidate
 }
 
+// Part is the share of a multi-order document that goes into one purchase.
+type Part struct {
+	TransactionKey string
+	Link           Link
+}
+
+// Multi is a document that names more than one purchase order (an invoice covering several orders).
+// It is not placed whole in any purchase and never makes a purchase of its own: it is split by the
+// order each of its rows names, or held out of every purchase it names until a person says which row
+// belongs to which. It is never assigned to one order by guesswork.
+type Multi struct {
+	DocID string
+	Refs  []string // the orders it names, as printed, in the order first seen
+	Parts []Part   // one per existing purchase it names; empty when none of them is in the project
+}
+
 // Result is the matcher's whole answer.
 type Result struct {
 	Transactions []Transaction
 	Unplaced     []string // documents that quote nothing and so are in no transaction yet
 	Suggestions  []Suggestion
+	Multi        []Multi
 }
 
 // Match groups documents by their explicit references and suggests homes for the rest.
 func Match(docs []Doc) Result {
 	var res Result
+	docs = append([]Doc(nil), docs...) // the caller's documents are never changed
+
+	// A document that names several purchase orders is handled apart (see Multi): feeding each order it
+	// names into the grouping below would join those purchases into one.
+	multi := map[int]orderRefs{}
+	for i := range docs {
+		if docs[i].Type == PurchaseOrder {
+			continue
+		}
+		o := ordersOf(docs[i])
+		switch {
+		case len(o.all) >= 2:
+			multi[i] = o
+		case len(o.header) == 0 && len(o.all) == 1:
+			docs[i].PORef = o.all[0] // every row that names an order names this one: it is the document's order
+		}
+	}
 
 	// Layer 1: union documents that share a printed reference. A node is a reference
 	// ("po:POLKP20142", "dn:DN88213"); a document links the nodes it prints.
@@ -150,6 +191,9 @@ func Match(docs []Doc) Result {
 	label := map[string]string{} // node -> the reference as printed
 	keysOf := make([][]string, len(docs))
 	for i, d := range docs {
+		if _, isMulti := multi[i]; isMulti {
+			continue
+		}
 		add := func(prefix, ref string) {
 			if n := normRef(ref); n != "" {
 				k := prefix + n
@@ -175,6 +219,9 @@ func Match(docs []Doc) Result {
 	groups := map[string][]int{} // root -> document indexes, in input order
 	var order []string
 	for i := range docs {
+		if _, isMulti := multi[i]; isMulti {
+			continue
+		}
 		if len(keysOf[i]) == 0 {
 			res.Unplaced = append(res.Unplaced, docs[i].ID)
 			continue
@@ -189,6 +236,7 @@ func Match(docs []Doc) Result {
 	type tx struct {
 		key  string
 		docs []Doc
+		keys map[string]bool
 	}
 	var built []tx
 	for _, root := range order {
@@ -206,7 +254,13 @@ func Match(docs []Doc) Result {
 		key := pickKey(keys)
 		t := Transaction{Key: key, Label: label[key], Links: linksFor(gdocs, key, label)}
 		res.Transactions = append(res.Transactions, t)
-		built = append(built, tx{key: key, docs: gdocs})
+		built = append(built, tx{key: key, docs: gdocs, keys: keys})
+	}
+
+	for i, d := range docs {
+		if o, ok := multi[i]; ok {
+			res.Multi = append(res.Multi, routeMulti(d, o, res.Transactions, func(n int) (map[string]bool, []Doc) { return built[n].keys, built[n].docs }))
+		}
 	}
 
 	// Layer 2: documents that quote nothing.
@@ -285,15 +339,7 @@ func linksFor(gdocs []Doc, key string, label map[string]string) []Link {
 		if d.PORef != "" && "po:"+normRef(d.PORef) != key && strings.HasPrefix(key, "po:") {
 			conflicts = append(conflicts, fmt.Sprintf("Quotes purchase order %s, but others in this group quote %s", d.PORef, label[key]))
 		}
-		if d.Supplier != "" && anchor.Supplier != "" && !sameSupplier(d.Supplier, anchor.Supplier) {
-			conflicts = append(conflicts, fmt.Sprintf("Supplier %q does not match %q on %s", d.Supplier, anchor.Supplier, anchorName(anchor)))
-		}
-		if d.Project != "" && anchor.Project != "" && !sameProject(d.Project, anchor.Project) {
-			conflicts = append(conflicts, fmt.Sprintf("Project %q does not match %q on %s", d.Project, anchor.Project, anchorName(anchor)))
-		}
-		if anchor.Type == PurchaseOrder && d.Type != PurchaseOrder && !d.Date.IsZero() && !anchor.Date.IsZero() && d.Date.Before(anchor.Date) {
-			conflicts = append(conflicts, fmt.Sprintf("Dated %s, before the order of %s", fmtDate(d.Date), fmtDate(anchor.Date)))
-		}
+		conflicts = append(conflicts, contradictions(d, anchor)...)
 		if len(conflicts) > 0 {
 			l.Strength = Conflicting
 			l.Reasons = append(l.Reasons, conflicts...)
@@ -302,6 +348,22 @@ func linksFor(gdocs []Doc, key string, label map[string]string) []Link {
 		links = append(links, l)
 	}
 	return links
+}
+
+// contradictions lists what in a document disagrees with the document its purchase is anchored on:
+// another supplier, another project, a date before the order.
+func contradictions(d, anchor Doc) []string {
+	var conflicts []string
+	if d.Supplier != "" && anchor.Supplier != "" && !sameSupplier(d.Supplier, anchor.Supplier) {
+		conflicts = append(conflicts, fmt.Sprintf("Supplier %q does not match %q on %s", d.Supplier, anchor.Supplier, anchorName(anchor)))
+	}
+	if d.Project != "" && anchor.Project != "" && !sameProject(d.Project, anchor.Project) {
+		conflicts = append(conflicts, fmt.Sprintf("Project %q does not match %q on %s", d.Project, anchor.Project, anchorName(anchor)))
+	}
+	if anchor.Type == PurchaseOrder && d.Type != PurchaseOrder && !d.Date.IsZero() && !anchor.Date.IsZero() && d.Date.Before(anchor.Date) {
+		conflicts = append(conflicts, fmt.Sprintf("Dated %s, before the order of %s", fmtDate(d.Date), fmtDate(anchor.Date)))
+	}
+	return conflicts
 }
 
 // anchorOf is the document the others are compared with: the purchase order if there is
@@ -644,4 +706,126 @@ func unique(in []string) []string {
 		}
 	}
 	return out
+}
+
+// ---- documents that name several purchase orders ----
+
+// SplitRefs reads a printed list of purchase orders ("PO-101, PO-102", "PO-101 and PO-102") into the
+// separate orders, each as printed, with the same order written twice counted once. It splits only
+// where the separator is unmistakable: a comma, semicolon, ampersand, plus, line break, the word "and",
+// or a slash with a space on both sides. A slash inside a number ("PO/LKP2/0143") is part of it.
+func SplitRefs(s string) []string {
+	s = refSeparator.ReplaceAllString(s, "\x00")
+	var out []string
+	seen := map[string]bool{}
+	for _, part := range strings.Split(s, "\x00") {
+		part = strings.Trim(part, " \t.:;")
+		n := normRef(part)
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, part)
+	}
+	return out
+}
+
+var refSeparator = regexp.MustCompile(`(?i)(?:\s*[,;&+\r\n]\s*|\s+and\s+|\s+/\s+)`)
+
+// orderRefs is every purchase order a document prints: in its header, and on its own rows.
+type orderRefs struct {
+	header []string // the header's orders, as printed
+	rows   []string // for each row, the order it names as printed, or ""
+	all    []string // every distinct order, as printed, header first, in the order first seen
+}
+
+func ordersOf(d Doc) orderRefs {
+	o := orderRefs{header: SplitRefs(d.PORef), rows: make([]string, len(d.Items))}
+	seen := map[string]bool{}
+	add := func(ref string) {
+		if n := normRef(ref); n != "" && !seen[n] {
+			seen[n] = true
+			o.all = append(o.all, ref)
+		}
+	}
+	for _, h := range o.header {
+		add(h)
+	}
+	for i, it := range d.Items {
+		o.rows[i] = strings.TrimSpace(it.PORef)
+		add(o.rows[i])
+	}
+	return o
+}
+
+// routeMulti splits a multi-order document between the purchases it names. A row goes to the purchase
+// whose order it names; a row with no order of its own takes the header's order only when the header
+// names exactly one. If every row is assigned to a purchase that exists, the document is split: each
+// purchase gets its own rows. If any row is not, the whole document is held out of every purchase it
+// names, saying what is missing, so a half-known invoice is never half-counted.
+func routeMulti(d Doc, o orderRefs, txs []Transaction, view func(int) (map[string]bool, []Doc)) Multi {
+	m := Multi{DocID: d.ID, Refs: o.all}
+	find := func(ref string) int {
+		key := "po:" + normRef(ref)
+		for n := range txs {
+			if keys, _ := view(n); keys[key] {
+				return n
+			}
+		}
+		return -1
+	}
+	var order []int // purchases in the order first reached
+	rowsOf := map[int][]int{}
+	var problems []string
+	for i, it := range d.Items {
+		ref := o.rows[i]
+		if ref == "" && len(o.header) == 1 {
+			ref = o.header[0]
+		}
+		name := strings.TrimSpace(it.Description)
+		switch {
+		case ref == "":
+			problems = append(problems, fmt.Sprintf("the row %q does not say which of them it belongs to", name))
+		case find(ref) < 0:
+			problems = append(problems, fmt.Sprintf("the row %q names %s, which is not a purchase order in this project", name, ref))
+		default:
+			n := find(ref)
+			if _, ok := rowsOf[n]; !ok {
+				order = append(order, n)
+			}
+			rowsOf[n] = append(rowsOf[n], i)
+		}
+	}
+	if len(problems) == 0 {
+		for _, n := range order {
+			_, gdocs := view(n)
+			l := Link{DocID: d.ID, Strength: Strong, Explicit: true, Rows: rowsOf[n]}
+			l.Reasons = append(l.Reasons, "Names several purchase orders ("+strings.Join(o.all, ", ")+"); the rows below name this one")
+			for _, i := range rowsOf[n] {
+				l.Reasons = append(l.Reasons, fmt.Sprintf("Row %q: %s", strings.TrimSpace(d.Items[i].Description), qty(d.Items[i].Quantity)+" "+d.Items[i].Unit))
+			}
+			if c := contradictions(d, anchorOf(gdocs)); len(c) > 0 {
+				l.Strength = Conflicting
+				l.Reasons = append(l.Reasons, c...)
+				l.Conflicts = c
+			}
+			m.Parts = append(m.Parts, Part{TransactionKey: txs[n].Key, Link: l})
+		}
+		return m
+	}
+	// Held: shown, with the reason, in every purchase it names that exists.
+	var named []int
+	seen := map[int]bool{}
+	for _, ref := range o.all {
+		if n := find(ref); n >= 0 && !seen[n] {
+			seen[n] = true
+			named = append(named, n)
+		}
+	}
+	for _, n := range named {
+		l := Link{DocID: d.ID, Strength: Conflicting, Explicit: true, MultiOrder: true, Conflicts: problems}
+		l.Reasons = append([]string{"Names several purchase orders (" + strings.Join(o.all, ", ") + ")"}, problems...)
+		m.Parts = append(m.Parts, Part{TransactionKey: txs[n].Key, Link: l})
+	}
+	return m
 }
