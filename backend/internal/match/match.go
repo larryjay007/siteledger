@@ -87,6 +87,9 @@ type Link struct {
 	Strength Strength
 	Explicit bool // true: tied by a printed reference
 	Reasons  []string
+	// Conflicts are the contradictions alone (also included in Reasons): what makes the link
+	// "conflicting". Empty for every other strength.
+	Conflicts []string
 }
 
 // Transaction is a group of documents about one purchase.
@@ -294,6 +297,7 @@ func linksFor(gdocs []Doc, key string, label map[string]string) []Link {
 		if len(conflicts) > 0 {
 			l.Strength = Conflicting
 			l.Reasons = append(l.Reasons, conflicts...)
+			l.Conflicts = conflicts
 		}
 		links = append(links, l)
 	}

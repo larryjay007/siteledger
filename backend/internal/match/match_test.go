@@ -316,3 +316,28 @@ func TestSameMaterialWrittenDifferently(t *testing.T) {
 		t.Errorf("an empty description scored %.2f", s)
 	}
 }
+
+// A conflicting link carries its contradictions on their own, so the reconciliation can say exactly what
+// does not agree; a link with nothing wrong carries none.
+func TestAConflictingLinkListsOnlyWhatContradicts(t *testing.T) {
+	docs := []Doc{
+		{ID: "po", Type: "purchase_order", Reference: "PO-9", Supplier: "Okafor Steel Ltd", Project: "Lekki Phase 2", Date: day(2026, 12, 1),
+			Items: []Item{{Description: "12mm rebar, 12m", Unit: "lengths", Quantity: big.NewRat(100, 1)}}},
+		{ID: "inv", Type: "invoice", Reference: "INV-9", PORef: "PO-9", Supplier: "Northgate Cement Ltd", Project: "Lekki Phase 2", Date: day(2026, 12, 5),
+			Items: []Item{{Description: "12mm rebar, 12m", Unit: "lengths", Quantity: big.NewRat(100, 1)}}},
+		{ID: "dn", Type: "delivery_note", Reference: "DN-9", PORef: "PO-9", Supplier: "Okafor Steel Ltd", Project: "Lekki Phase 2", Date: day(2026, 12, 3),
+			Items: []Item{{Description: "12mm rebar, 12m", Unit: "lengths", Quantity: big.NewRat(100, 1)}}},
+	}
+	tx := groupOf(Match(docs), "po")
+	inv, dn := linkOf(tx, "inv"), linkOf(tx, "dn")
+	if inv.Strength != Conflicting || len(inv.Conflicts) != 1 || !strings.Contains(inv.Conflicts[0], "Northgate Cement Ltd") {
+		t.Errorf("invoice link = %+v, want one conflict naming the other supplier", inv)
+	}
+	// The contradiction is also still among the reasons shown to a person, as before.
+	if !strings.Contains(strings.Join(inv.Reasons, " "), inv.Conflicts[0]) {
+		t.Errorf("the conflict is missing from the reasons: %v", inv.Reasons)
+	}
+	if dn.Strength != Strong || len(dn.Conflicts) != 0 {
+		t.Errorf("a consistent link = %+v, want strong with no conflicts", dn)
+	}
+}
