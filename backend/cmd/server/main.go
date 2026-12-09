@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"siteledger/internal/agent"
 	"siteledger/internal/config"
 	"siteledger/internal/httpapi"
 	"siteledger/internal/llm"
@@ -48,6 +49,14 @@ func main() {
 	}
 	db := store.New(pool)
 
+	// Nothing can be running when the server has only just started, so an investigation still marked
+	// "running" was cut short by a restart. Say so, and free the single place for the next one.
+	if n, err := db.InterruptRunningInvestigations(ctx); err != nil {
+		log.Printf("WARNING: could not mark interrupted investigations: %v", err)
+	} else if n > 0 {
+		log.Printf("%d investigation(s) were cut short by the restart and are marked interrupted", n)
+	}
+
 	// Without pdftotext, uploads still work but no text is read. Say so at startup, where it
 	// is easy to see, instead of leaving it to be discovered through failed uploads.
 	if _, err := exec.LookPath(cfg.PdftotextPath); err != nil {
@@ -59,6 +68,7 @@ func main() {
 	// The model reads documents in the background, one at a time. Without a key the feature
 	// is simply off: documents are stored and their text read, nothing more.
 	var jobs httpapi.Jobs
+	var investigator *httpapi.Investigator
 	if cfg.GeminiAPIKey != "" {
 		model := &llm.Gemini{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel}
 		// 4 seconds between calls keeps a free account (about 15 requests a minute) within its limit.
@@ -66,6 +76,10 @@ func main() {
 		go worker.Run(ctx)
 		worker.Resume(ctx)
 		jobs = worker
+		if cfg.InvestigatorDailyCalls > 0 {
+			investigator = &httpapi.Investigator{Generator: &llm.Gemini{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel}, Config: agent.DefaultConfig(), DailyCalls: cfg.InvestigatorDailyCalls}
+			log.Printf("the investigator may use up to %d model calls in 24 hours", cfg.InvestigatorDailyCalls)
+		}
 		log.Printf("documents will be read by the model %s", cfg.GeminiModel)
 	} else {
 		log.Print("GEMINI_API_KEY is not set: documents are stored but not read by the model.")
@@ -84,7 +98,7 @@ func main() {
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Text: &pdftext.Pdftotext{Binary: cfg.PdftotextPath}, Jobs: jobs, Matches: db,
-			Copier: db, Discrepancies: db, Database: db, Web: web, AllowedOrigins: cfg.AllowedOrigins}),
+			Copier: db, Discrepancies: db, Investigations: db, Investigator: investigator, Database: db, Web: web, AllowedOrigins: cfg.AllowedOrigins}),
 		// Without a limit, a client that opens a connection and never finishes sending
 		// its headers holds that connection forever. Always set these.
 		ReadHeaderTimeout: 5 * time.Second,

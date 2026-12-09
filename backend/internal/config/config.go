@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -50,6 +51,10 @@ type Config struct {
 	// GeminiModel is the model that reads documents. It changes as Google retires models, so it
 	// is a setting and not a constant.
 	GeminiModel string
+	// InvestigatorDailyCalls is the most model calls the Investigator agent may use in 24 hours, shared by
+	// every visitor. One investigation uses up to six. The free model quota is small and is also what reads
+	// documents, so this keeps investigations from using all of it. 0 switches investigations off.
+	InvestigatorDailyCalls int
 }
 
 // Load reads the settings, using ".env" in the current directory if it exists.
@@ -61,18 +66,19 @@ func Load() Config {
 func loadFrom(path string) Config {
 	loadDotEnvFile(path)
 	return Config{
-		Port:               getenv("PORT", "8080"),
-		DatabaseURL:        getenv("DATABASE_URL", ""),
-		StorageDir:         getenv("STORAGE_DIR", "storage"),
-		StorageBackend:     getenv("STORAGE_BACKEND", "local"),
-		SupabaseURL:        getenv("SUPABASE_URL", ""),
-		SupabaseBucket:     getenv("SUPABASE_BUCKET", "siteledger-docs"),
-		SupabaseServiceKey: getenv("SUPABASE_SERVICE_KEY", ""),
-		AllowedOrigins:     splitList(getenv("ALLOWED_ORIGINS", "")),
-		StaticDir:          getenv("STATIC_DIR", ""),
-		PdftotextPath:      getenv("PDFTOTEXT_PATH", "pdftotext"),
-		GeminiAPIKey:       getenv("GEMINI_API_KEY", ""),
-		GeminiModel:        getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+		Port:                   getenv("PORT", "8080"),
+		DatabaseURL:            getenv("DATABASE_URL", ""),
+		StorageDir:             getenv("STORAGE_DIR", "storage"),
+		StorageBackend:         getenv("STORAGE_BACKEND", "local"),
+		SupabaseURL:            getenv("SUPABASE_URL", ""),
+		SupabaseBucket:         getenv("SUPABASE_BUCKET", "siteledger-docs"),
+		SupabaseServiceKey:     getenv("SUPABASE_SERVICE_KEY", ""),
+		AllowedOrigins:         splitList(getenv("ALLOWED_ORIGINS", "")),
+		StaticDir:              getenv("STATIC_DIR", ""),
+		PdftotextPath:          getenv("PDFTOTEXT_PATH", "pdftotext"),
+		GeminiAPIKey:           getenv("GEMINI_API_KEY", ""),
+		GeminiModel:            getenv("GEMINI_MODEL", "gemini-3.1-flash-lite"),
+		InvestigatorDailyCalls: getenvInt("INVESTIGATOR_DAILY_CALLS", 10),
 	}
 }
 
@@ -138,6 +144,16 @@ func getenv(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// getenvInt reads a whole number setting. A missing, malformed or negative value gives the fallback, so a
+// typo cannot silently change a limit to something surprising.
+func getenvInt(key string, fallback int) int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key)))
+	if err != nil || n < 0 {
+		return fallback
+	}
+	return n
 }
 
 // splitList turns "a, b ,,c" into ["a" "b" "c"]. A trailing slash is removed from each item, because a

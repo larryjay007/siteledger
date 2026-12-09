@@ -21,11 +21,18 @@ type Config struct {
 	MaxCalls int
 	// Timeout is the longest the whole investigation may take.
 	Timeout time.Duration
-	// OnStep, when set, is told about each step and the facts known so far the moment they happen, so the
-	// progress a person sees is the real progress. It must not block for long.
-	OnStep func(steps []Step, facts []Fact)
+	// OnStep, when set, is told about each step the moment it happens, with the facts known so far and the
+	// model calls used, so the progress a person sees is the real progress. It must not block for long.
+	OnStep func(Progress)
 	// Now is the clock. Defaults to time.Now.
 	Now func() time.Time
+}
+
+// Progress is what an investigation has done so far.
+type Progress struct {
+	Steps     []Step
+	Facts     []Fact
+	CallsUsed int
 }
 
 // DefaultConfig is the budget approved for the demo: six model calls, one minute.
@@ -145,7 +152,7 @@ func (r *run) addStep(s Step) {
 	s.At = r.now()
 	r.steps = append(r.steps, s)
 	if r.cfg.OnStep != nil {
-		r.cfg.OnStep(append([]Step(nil), r.steps...), r.ledger.All())
+		r.cfg.OnStep(Progress{Steps: append([]Step(nil), r.steps...), Facts: r.ledger.All(), CallsUsed: r.calls})
 	}
 }
 

@@ -153,7 +153,7 @@ func (e *env) validateClaim(ctx context.Context, c RawClaim) (Claim, string) {
 		}
 	}
 
-	var src []ClaimSource
+	src := []ClaimSource{} // never null in the JSON the page reads
 	for _, f := range facts {
 		src = append(src, ClaimSource{FactID: f.ID, Origin: f.Origin, DocumentID: f.DocumentID, Filename: f.Filename, DocType: f.DocType,
 			Page: f.Page, Quote: f.Quote, Text: f.Text})

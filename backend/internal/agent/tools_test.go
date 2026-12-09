@@ -370,3 +370,23 @@ func TestPageZeroIsToldTheNumberingStartsAtOne(t *testing.T) {
 		t.Errorf("err = %q", r.Err)
 	}
 }
+
+func TestAnUnconfirmedDocumentShowsNoValuesJustAsReconciliationCountsNone(t *testing.T) {
+	m := scenarioB()
+	d := m.docs["doc-grn"]
+	d.Status = "ready_for_review"
+	d.Fields, d.Rows = nil, nil
+	m.docs["doc-grn"] = d
+	e, l := newTestEnv(m)
+	r := e.Run(context.Background(), ToolGetDocument, ToolArgs{DocumentID: "doc-grn"})
+	if r.Err != "" || len(factByKind(l, "unconfirmed")) != 1 || len(factByKind(l, "row_quantity")) != 0 {
+		t.Errorf("%+v %+v", r, l.All())
+	}
+	if !strings.Contains(r.Summary, "not confirmed") {
+		t.Errorf("summary = %q", r.Summary)
+	}
+	// Its pages can still be read.
+	if r := e.Run(context.Background(), ToolReadPage, ToolArgs{DocumentID: "doc-grn", Page: 1}); r.Err != "" {
+		t.Error(r.Err)
+	}
+}

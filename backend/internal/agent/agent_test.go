@@ -112,9 +112,9 @@ func TestTheAgentChoosesToolsFromWhatItHasSeenAndReports(t *testing.T) {
 				claim(ClaimEstablished, "The program found a difference of {F5}.", "F5")))("")
 		},
 	}}
-	var progress []int
+	var progress, callsAt []int
 	o := runWith(t, m, fm, func(c *Config) {
-		c.OnStep = func(steps []Step, facts []Fact) { progress = append(progress, len(steps)) }
+		c.OnStep = func(p Progress) { progress = append(progress, len(p.Steps)); callsAt = append(callsAt, p.CallsUsed) }
 	})
 	if o.Status != StatusCompleted || o.Report == nil || o.CallsUsed != 4 || o.Model != "fake-model" {
 		t.Fatalf("status %s reason %q calls %d report %v", o.Status, o.Reason, o.CallsUsed, o.Report)
@@ -136,6 +136,10 @@ func TestTheAgentChoosesToolsFromWhatItHasSeenAndReports(t *testing.T) {
 	// Progress is announced step by step, not once at the end.
 	if !reflect.DeepEqual(progress, []int{1, 2, 3, 4}) {
 		t.Errorf("progress = %v", progress)
+	}
+	// Two tools on turn one are one model call; the count is of calls, not steps.
+	if !reflect.DeepEqual(callsAt, []int{1, 1, 2, 3}) {
+		t.Errorf("calls used at each step = %v", callsAt)
 	}
 	// What the model is shown on turn two is what the first tools really returned.
 	if !strings.Contains(gotFinding, "F1 [program]") || !strings.Contains(gotFinding, "You asked for get_finding") || !strings.Contains(gotFinding, "document id doc-grn") {

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -93,5 +94,15 @@ func TestSplitListTrimsAndDropsEmptyItemsAndTrailingSlashes(t *testing.T) {
 	}
 	if len(splitList("")) != 0 {
 		t.Error("an empty setting must give an empty list")
+	}
+}
+
+func TestInvestigatorDailyCallsDefaultsAndRejectsNonsense(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "none.env")
+	for value, want := range map[string]string{"": "10", "4": "4", "0": "0", " 12 ": "12", "-3": "10", "lots": "10", "2.5": "10"} {
+		t.Setenv("INVESTIGATOR_DAILY_CALLS", value)
+		if got := loadFrom(missing).InvestigatorDailyCalls; strconv.Itoa(got) != want {
+			t.Errorf("INVESTIGATOR_DAILY_CALLS=%q gave %d, want %s", value, got, want)
+		}
 	}
 }

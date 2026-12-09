@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -324,5 +325,20 @@ func TestAQuotationOnACitedPageIsFineEvenIfTheFactsOwnQuoteFailed(t *testing.T) 
 	prog := idOf(t, l, "difference", "8", "")
 	if _, why := checkClaim(e, RawClaim{Classification: ClaimQuestion, FactIDs: []string{prog}, Text: `The page says "counted at offloading".`}); why == "" {
 		t.Error("a program fact names no page")
+	}
+}
+
+// The page reads sources as a list, so a statement with none must give an empty list, not null.
+func TestAStatementWithNoSourcesHasAnEmptyListNotNull(t *testing.T) {
+	e, _ := seen(t, ToolGetFinding)
+	r := e.BuildReport(context.Background(), RawReport{Summary: "Needs review.", Claims: []RawClaim{{Classification: ClaimQuestion, Text: "Where did the lengths go?"}}}, nil)
+	b, _ := json.Marshal(r)
+	for _, bad := range []string{`"sources":null`, `"claims":null`, `"removed":null`, `"examined":null`} {
+		if strings.Contains(string(b), bad) {
+			t.Errorf("report JSON has %s: %s", bad, b)
+		}
+	}
+	if !strings.Contains(string(b), `"sources":[]`) {
+		t.Errorf("report JSON = %s", b)
 	}
 }

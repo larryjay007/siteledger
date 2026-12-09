@@ -49,6 +49,10 @@ type Deps struct {
 	// Discrepancies keeps the reconciler's findings and a person's status for each. When nil,
 	// findings are shown but not recorded.
 	Discrepancies DiscrepancyStore
+	// Investigations keeps the Investigator agent's runs. When nil, investigations are off.
+	Investigations InvestigationStore
+	// Investigator runs investigations. When nil, stored investigations can be read but none can be started.
+	Investigator *Investigator
 	// Now tells the handlers what day it is, so a promised delivery date can be called overdue. When nil, the
 	// clock is used; tests give it a fixed day.
 	Now func() time.Time
@@ -124,6 +128,11 @@ func NewRouter(deps Deps) http.Handler {
 					mux.HandleFunc("PUT /api/projects/{id}/discrepancies/{discId}/status", h.writable(h.setDiscrepancyStatus))
 					mux.HandleFunc("POST /api/projects/{id}/discrepancies/{discId}/notes", h.writable(h.addDiscrepancyNote))
 					mux.HandleFunc("GET /api/projects/{id}/dashboard", h.getDashboard)
+					if deps.Investigations != nil {
+						mux.HandleFunc("GET /api/projects/{id}/discrepancies/{discId}/investigations", h.listInvestigations)
+						mux.HandleFunc("POST /api/projects/{id}/discrepancies/{discId}/investigations", h.writable(h.startInvestigation))
+						mux.HandleFunc("GET /api/projects/{id}/investigations/{invId}", h.getInvestigation)
+					}
 				}
 			}
 		}

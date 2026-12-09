@@ -297,6 +297,12 @@ func (e *env) getDocument(ctx context.Context, a ToolArgs) ([]Fact, string, erro
 	}
 	facts := []Fact{{Origin: OriginProgram, Kind: "document", DocumentID: d.ID, Filename: d.Filename, DocType: d.Type,
 		Text: fmt.Sprintf("The %s %s (file %s, %s)", docTypeWord(d.Type), d.Reference, d.Filename, d.Status)}}
+	if d.Status != "verified" {
+		// Reconciliation counts only values a person has confirmed, and so does the agent.
+		facts = append(facts, Fact{Origin: OriginProgram, Kind: "unconfirmed", DocumentID: d.ID, Filename: d.Filename, DocType: d.Type,
+			Text: "A person has not confirmed this document's values yet, so they are not shown and are not in the program's figures. You can still read its pages."})
+		return facts, fmt.Sprintf("Opened %s %s (not confirmed, so no values)", docTypeWord(d.Type), d.Reference), nil
+	}
 	for _, f := range d.Fields {
 		text := fmt.Sprintf("%s: %s", strings.ReplaceAll(f.Name, "_", " "), f.Value)
 		fact := Fact{Kind: "field", DocumentID: d.ID, Filename: d.Filename, DocType: d.Type, Page: f.Page, Quote: f.Excerpt, Text: text}

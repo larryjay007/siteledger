@@ -123,7 +123,11 @@ func isExpensive(r *http.Request) bool {
 	if len(parts) == 4 && parts[0] == "api" && parts[1] == "projects" && (parts[3] == "documents" || parts[3] == "copy") {
 		return true
 	}
-	return len(parts) == 6 && parts[0] == "api" && parts[1] == "projects" && parts[3] == "documents" && parts[5] == "extract"
+	if len(parts) == 6 && parts[0] == "api" && parts[1] == "projects" && parts[3] == "documents" && parts[5] == "extract" {
+		return true
+	}
+	// api/projects/{id}/discrepancies/{id}/investigations (start an investigation: up to six model calls)
+	return len(parts) == 6 && parts[0] == "api" && parts[1] == "projects" && parts[3] == "discrepancies" && parts[5] == "investigations"
 }
 
 // clientAddress is who the request is from. In production every request arrives through the
