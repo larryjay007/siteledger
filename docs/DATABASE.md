@@ -22,6 +22,7 @@ erDiagram
   documents }o--o| documents : "duplicate_of"
   projects ||--o{ discrepancies : "findings (purchases are derived, not stored)"
   discrepancies ||--o{ discrepancy_events : "history (append-only)"
+  discrepancies ||--o{ investigations : "agent runs (AI output, kept apart)"
 ```
 
 ## Tables
@@ -115,6 +116,14 @@ There is no separate evidence table and no `activity` table. The evidence is a s
 the discrepancy, and the dashboard's "recent activity" is a query over `discrepancy_events`.
 There is no `item_links` table either: alignment of rows across documents is computed by the
 reconciler.
+
+**`investigations`** (migration 0010): what the Investigator agent did about one finding. `project_id`,
+`discrepancy_id`, `status` (`running`, `completed`, `stopped_early`, `failed`, `interrupted`),
+`data_signature` (a SHA-256 of the confirmed data it looked at, so a later correction shows it as out of
+date), `prompt_version`, `model`, `calls_used`, `steps`, `facts` and `report` (JSON written by the
+program), `reason`, timestamps. It is AI output kept apart from a person's notes and decisions, and it
+never changes a finding's status. A partial unique index allows only one `running` row in the whole
+table, because the free model quota is shared. A project copy does not copy investigations.
 
 **`schema_migrations`**: `version`, `applied_at`.
 

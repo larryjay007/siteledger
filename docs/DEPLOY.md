@@ -46,6 +46,7 @@ New, Web Service, connect the GitHub repository, then:
   | `SUPABASE_BUCKET` | `siteledger-docs` |
   | `GEMINI_API_KEY` | your key |
   | `GEMINI_MODEL` | for example `gemini-3.1-flash-lite` |
+  | `INVESTIGATOR_DAILY_CALLS` | optional: the most model calls the Investigator may use in 24 hours across the whole site (default 10; `0` switches the Investigator off) |
   | `ALLOWED_ORIGINS` | the Vercel address, exactly, with no trailing slash |
 
 On start the server checks that it can store, read back and delete a test file in the bucket, and logs

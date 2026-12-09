@@ -96,6 +96,31 @@ try {
 }
 Check 'a write to the demo is refused (403)' ($status -eq 403) "answered $status"
 
+# The Investigator: a visitor cannot start one on the shared demo (the read-only guard answers before any
+# model is called, so this costs nothing), and the demo shows only a stored investigation if one has been run.
+if ($b.Count -eq 1) {
+  $did = $b[0].f.discrepancyId
+  $inv = Get-Json "/api/projects/$id/discrepancies/$did/investigations"
+  $stored = @($inv.investigations)
+  if ($stored.Count -eq 0) {
+    Write-Host 'INFO  no stored investigation on finding B yet (the demo then shows none)'
+  } else {
+    $one = $stored[0]
+    Check 'the stored investigation on B is completed' ($one.status -eq 'completed') "status = $($one.status)"
+    Check 'the stored investigation on B is current (not out of date)' ($one.outOfDate -eq $false) "outOfDate = $($one.outOfDate)"
+    Check 'the stored investigation has a checked report with claims' ($null -ne $one.report -and @($one.report.claims).Count -ge 1) ($one | ConvertTo-Json -Depth 2 -Compress)
+    Check 'the stored investigation names the program-computed 76000 as the money at stake' ($null -ne $one.report -and $null -ne $one.report.exposure -and $one.report.exposure.amount -eq '76000') ($one.report.exposure | ConvertTo-Json -Compress)
+  }
+  $post = 0
+  try {
+    Invoke-WebRequest -Method Post -UseBasicParsing -TimeoutSec $TimeoutSeconds -Uri ($Api.TrimEnd('/') + "/api/projects/$id/discrepancies/$did/investigations") | Out-Null
+    $post = 200
+  } catch {
+    if ($_.Exception.Response) { $post = [int]$_.Exception.Response.StatusCode }
+  }
+  Check 'starting an investigation on the demo is refused (403)' ($post -eq 403) "answered $post"
+}
+
 Write-Host ''
 if ($failures -eq 0) { Write-Host 'All checks passed.' -ForegroundColor Green; exit 0 }
 Write-Host ("{0} check(s) failed." -f $failures) -ForegroundColor Red

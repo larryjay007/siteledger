@@ -79,6 +79,7 @@ siteledger/
       extract/            validation and normalisation of model output
       match/              match scoring
       reconcile/          quantities, prices, discrepancies
+      agent/              the Investigator: read-only tools, labelled facts, the loop, the checks on its report
     migrations/           numbered .sql files
   frontend/               React + TypeScript + Vite
     src/{pages,components,api,types,lib}/

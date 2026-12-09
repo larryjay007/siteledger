@@ -36,6 +36,10 @@ does, and the cost is absorbed.
 6. **Review.** Differences appear with priority, the figures that disagree, and the source text of
    each. A person records what they decided (explained, resolved, under investigation, unable to
    determine) and a note. Decisions and history are kept.
+7. **Investigate.** On a finding, one bounded, read-only AI agent can look through that purchase's
+   documents with a fixed set of tools and write a report of what the records establish, what is still
+   unexplained, what evidence they do not contain, and what is worth checking next. See
+   [The Investigator](#the-investigator).
 
 A partial delivery is not a shortage: if 60 of 100 have arrived and the rest is promised for a date,
 that is reported as "still to be delivered", not as a problem.
@@ -45,7 +49,7 @@ that is reported as "still to be delivered", not as a problem.
 | Rule | How it is enforced |
 |---|---|
 | The model never does arithmetic | All totals use exact decimal fractions (`math/big.Rat`) in Go. Quantities travel as decimal text, never floating point. |
-| The model is never the sole authority | It only reads. Matching, grouping and every finding come from deterministic Go code that a person can inspect. |
+| The model is never the sole authority | It reads documents, and the Investigator reads records. Matching, grouping and every finding come from deterministic Go code that a person can inspect, and a person decides. |
 | A missing value stays missing | A total that is on no document is shown as a dash, never as 0. Nothing is invented. |
 | A difference is "needs review" | The wording never accuses anyone. Findings are questions for a person. |
 | Every value is traceable | Page number and source text are stored with each value and shown with each finding. |
@@ -119,12 +123,38 @@ Which differently-worded rows were treated as one material is shown on the row (
 as one material") with the document and page of each wording. That grouping is done by fixed spelling
 and specification rules in Go, not by the model.
 
+### The Investigator
+
+One agent, on one finding at a time. It is **bounded** (at most 6 model calls and 60 seconds, then it must
+stop), **read-only** (it has six tools that only read: the finding, the purchase, a document, a page, a
+search across the project's pages, and the finding's history; it cannot change a value, a status or a
+note) and **checked** (it never writes a number or a quotation itself).
+
+- Every tool result is a labelled fact (`F1`, `F2`, ...) holding an exact value, its document, page and
+  quoted text, or a statement from the program (for example "searched all 4 pages for 'damaged': no page
+  matches").
+- The model's report is a list of statements, each saying which facts it rests on, with figures written
+  as placeholders such as `{F5}`. **Go** substitutes the exact values, checks every quotation against the
+  stored page text, and removes any statement that states a figure itself, names a fact that does not
+  exist, rests on an earlier AI report, gives a cause as established, or accuses anyone.
+  Removed statements are counted on the page with the reason; they are never shown as findings.
+- "Money at stake" is the program's own figure (quantity difference x the invoice's printed unit price);
+  the model does not choose it.
+- It runs in the background and the page shows the steps as they really happen. One runs at a time on
+  the whole site and the site-wide daily limit of model calls is `INVESTIGATOR_DAILY_CALLS` (default 10),
+  so it cannot exhaust the free model quota. An investigation records the confirmed data it looked at;
+  if a document is later corrected it is marked **out of date** instead of being silently trusted.
+- The shared demo shows a stored investigation only; **Make my own copy** lets you run one.
+
+The design is in [`docs/AGENT_PLAN.md`](docs/AGENT_PLAN.md).
+
 ### Tested
 
-328 automated Go test functions (as of this writing) cover matching, reconciliation (including exact
+More than 400 automated Go test functions (as of this writing) cover matching, reconciliation (including exact
 decimals such as 0.3, partial deliveries, conflicting invoice copies and the "missing is not zero" rule),
-the HTTP API (including that the read-only demo refuses every write), storage, migrations and the
-rate limiter. New tests are checked by mutation: the code is deliberately broken to confirm a test
+the HTTP API (including that the read-only demo refuses every write), storage, migrations, the rate
+limiter and the Investigator (its tools, the checks on its report, and a whole investigation run through
+the real database with a scripted model). New tests are checked by mutation: the code is deliberately broken to confirm a test
 fails; a test that survives is rewritten until it catches the break. A test also guarantees that row-level security is enabled on every database table. CI runs on
 every push, including building the Docker image and starting it beside a database.
 
@@ -156,6 +186,9 @@ every push, including building the Docker image and starting it beside a databas
 - **Money is shown, not accounted.** An amount appears only when the invoices print one clear unit
   price. It is in whatever currency the paper uses (no currency is read), before tax, and is a reason to
   look, not a claim that money is owed.
+- **The Investigator can be wrong or find nothing.** Its checks remove statements that break the rules
+  but cannot make a true statement out of an incomplete record; it may stop early (the page says why) and
+  its answer is a set of questions for a person, never a verdict. It is limited by the free model quota.
 - **A person confirms what the model read.** The model can misread a page, which is why nothing is
   compared until a person has checked it beside the original and confirmed it.
 

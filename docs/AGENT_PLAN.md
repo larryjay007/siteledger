@@ -1,6 +1,6 @@
 # The Investigator agent (AI & agents track)
 
-Status: **approved 2026-12-09, being built in stages.** Each stage is tested, cross-checked and pushed on its own.
+Status: **approved 2026-12-09. Stages 0-5 and the scripted end-to-end test of stage 6 are built, mutation-checked and pushed (2026-12-09). Still to do: live model runs (quota allows about four or five a day, from 2026-12-10), prompt tuning from what they show, the stored demo investigation (stage 7), the video.**
 
 ## 1. What it is
 
@@ -124,13 +124,15 @@ The free model tier allows about 20 calls a day, and reading documents uses some
 ## 9. Stages
 
 0. Inspect the code (done: this document).
-1. The loop, the tools and the fake-model tests.
-2. Report validation (numbers, quotations, language).
-3. Storage and freshness.
-4. API, background run, limits.
-5. The page.
-6. End-to-end on synthetic data, with live model runs as quota allows.
-7. Demo preparation and the stored demo investigations; docs and README.
+1. The loop, the tools and the fake-model tests. **Done.**
+2. Report validation (numbers, quotations, language). **Done.**
+3. Storage and freshness. **Done.**
+4. API, background run, limits. **Done.**
+5. The page. **Done** (checked in a browser against a stand-in API, so no model call was spent).
+6. End-to-end on synthetic data: **done with a scripted model on the real database**
+   (`internal/store/e2e_investigation_test.go`); live model runs as quota allows.
+7. Demo preparation and the stored demo investigations; docs and README. Docs and README **done**;
+   the stored demo investigation waits for the live runs.
 
 If time runs short, cut in this order: the draft message, "add as a note", the live progress (show the
 steps when it finishes). The loop, the tools and the validation are never cut.
