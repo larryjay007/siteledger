@@ -4,8 +4,10 @@ import (
 	"errors"
 	"math/big"
 	"net/http"
+	"strings"
 	"time"
 
+	"siteledger/internal/match"
 	"siteledger/internal/reconcile"
 	"siteledger/internal/store"
 )
@@ -69,8 +71,8 @@ type waitingView struct {
 type purchaseReconciliation struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
-	// Complete is false while some of the purchase's documents are not confirmed yet: the
-	// figures then cover only the confirmed ones.
+	// Complete is false while some of the purchase's documents are not confirmed yet, or are held out
+	// because they contradict it: the figures then cover only the documents that are counted.
 	Complete    bool              `json:"complete"`
 	Rows        []rowView         `json:"rows"`
 	Findings    []findingView     `json:"findings"`
@@ -96,7 +98,17 @@ func buildReconciliation(m matchesView, docs []store.Document, ext map[string]st
 	for _, p := range m.Transactions {
 		var rdocs []reconcile.Doc
 		for _, l := range p.Documents {
-			rdocs = append(rdocs, toReconcileDoc(byID[l.DocumentID], ext[l.DocumentID]))
+			rd := toReconcileDoc(byID[l.DocumentID], ext[l.DocumentID])
+			// The matcher found this document contradicting the purchase it is tied to. It is held out of
+			// the figures (and said so), never counted silently. A person's confirmed match cannot lift this:
+			// those only place documents that quote nothing, and this one quotes something that disagrees.
+			if l.Strength == string(match.Conflicting) {
+				rd.Excluded = strings.Join(l.Conflicts, "; ")
+				if rd.Excluded == "" {
+					rd.Excluded = "it does not agree with the rest of the purchase"
+				}
+			}
+			rdocs = append(rdocs, rd)
 		}
 		out.Purchases = append(out.Purchases, toPurchaseView(reconcile.Reconcile(p.Key, p.Label, rdocs)))
 	}
@@ -154,7 +166,7 @@ func exactText(r *big.Rat) *string {
 
 func toPurchaseView(r reconcile.Result) purchaseReconciliation {
 	v := purchaseReconciliation{
-		Key: r.Key, Label: r.Label, Complete: len(r.Waiting) == 0,
+		Key: r.Key, Label: r.Label, Complete: len(r.Waiting) == 0 && len(r.Excluded) == 0,
 		Rows: []rowView{}, Findings: []findingView{}, Outstanding: []outstandingView{}, Waiting: []waitingView{}, Questions: r.Questions,
 	}
 	if v.Questions == nil {

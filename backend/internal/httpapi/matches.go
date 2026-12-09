@@ -40,6 +40,9 @@ type linkView struct {
 	// Basis says how the document got here: "reference" or "confirmed".
 	Basis   string   `json:"basis"`
 	Reasons []string `json:"reasons"`
+	// Conflicts are the contradictions behind a "conflicting" strength, kept apart from the other
+	// reasons so the reconciliation can say exactly what does not agree. Not sent to the page.
+	Conflicts []string `json:"-"`
 }
 
 type transactionView struct {
@@ -131,7 +134,7 @@ func buildMatches(docs []store.Document, ext map[string]store.Extraction, decisi
 	for _, t := range res.Transactions {
 		tv := transactionView{Key: t.Key, Label: t.Label, Documents: []linkView{}}
 		for _, l := range t.Links {
-			tv.Documents = append(tv.Documents, linkView{matchDoc: describe(l.DocID), Strength: string(l.Strength), Basis: "reference", Reasons: l.Reasons})
+			tv.Documents = append(tv.Documents, linkView{matchDoc: describe(l.DocID), Strength: string(l.Strength), Basis: "reference", Reasons: l.Reasons, Conflicts: l.Conflicts})
 		}
 		labels[t.Key] = t.Label
 		txIndex[t.Key] = len(view.Transactions)

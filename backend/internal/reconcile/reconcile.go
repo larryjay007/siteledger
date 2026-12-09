@@ -25,6 +25,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"siteledger/internal/match"
 )
@@ -76,7 +78,11 @@ type Doc struct {
 	Filename  string
 	Type      string
 	Reference string
-	Verified  bool      // confirmed by a person; only these are used
+	Verified  bool // confirmed by a person; only these are used
+	// Excluded, when not empty, holds a confirmed document out of the figures and says why (what in it
+	// contradicts the rest of the purchase). It is different from a document nobody has confirmed yet:
+	// this one was confirmed, and is still left out until the contradiction is dealt with.
+	Excluded  string
 	Scheduled time.Time // a later delivery this document promises; zero if none
 	Items     []Item
 }
@@ -127,6 +133,15 @@ type Outstanding struct {
 	Scheduled time.Time // zero when no document says when
 }
 
+// Held is a confirmed document that is part of the purchase but left out of its figures because
+// something in it contradicts the rest of the purchase. Nothing about it is discarded.
+type Held struct {
+	DocumentID string
+	Filename   string
+	Type       string
+	Reason     string
+}
+
 // Waiting is a document that is part of the purchase but not confirmed yet.
 type Waiting struct {
 	DocumentID string
@@ -142,6 +157,7 @@ type Result struct {
 	Findings    []Finding
 	Outstanding []Outstanding
 	Waiting     []Waiting
+	Excluded    []Held
 	// Questions are things the code could not decide and a person must: a row that could be
 	// two materials, units that cannot be compared, a quantity that could not be read.
 	Questions []string
@@ -165,13 +181,22 @@ func Reconcile(key, label string, docs []Doc) Result {
 	res := Result{Key: key, Label: label, Rows: []Row{}, Findings: []Finding{}, Outstanding: []Outstanding{}, Waiting: []Waiting{}, Questions: []string{}}
 
 	var verified []Doc
+	// waiting holds the kinds of document that exist but are not counted (not confirmed yet, or held
+	// out), so a kind that is there is never reported as missing.
 	waiting := map[string]bool{}
 	for _, d := range docs {
-		if d.Verified {
-			verified = append(verified, d)
-		} else {
+		switch {
+		case !d.Verified:
 			res.Waiting = append(res.Waiting, Waiting{DocumentID: d.ID, Filename: d.Filename, Type: d.Type})
 			waiting[d.Type] = true
+		case d.Excluded != "":
+			// Confirmed, but contradicted by the rest of the purchase: its figures are not used, and it is said
+			// so in plain words instead of the document quietly vanishing.
+			res.Excluded = append(res.Excluded, Held{DocumentID: d.ID, Filename: d.Filename, Type: d.Type, Reason: d.Excluded})
+			res.Questions = append(res.Questions, heldQuestion(d))
+			waiting[d.Type] = true
+		default:
+			verified = append(verified, d)
 		}
 	}
 	has := map[string]bool{}
@@ -205,6 +230,26 @@ func Reconcile(key, label string, docs []Doc) Result {
 	rank := map[string]int{"high": 0, "medium": 1, "low": 2}
 	sort.SliceStable(res.Findings, func(i, j int) bool { return rank[res.Findings[i].Priority] < rank[res.Findings[j].Priority] })
 	return res
+}
+
+// heldQuestion explains, for a person, why a confirmed document is not counted. It describes what
+// does not agree and what to do; it does not say anyone did anything wrong.
+func heldQuestion(d Doc) string {
+	name := docLabel(d)
+	if d.Filename != "" && name != d.Filename {
+		name += " (" + d.Filename + ")"
+	}
+	return fmt.Sprintf("%s is not counted in this purchase: it is tied to it by a number printed on it, but something on it does not agree with the rest (%s). Its figures are left out until a person checks it. If a value was misread, correct it on the review page and confirm the document again; if it really belongs to another purchase, it stays out of this one.",
+		capitalised(name), d.Excluded)
+}
+
+// capitalised upper-cases the first letter of a sentence's opening words, whole characters at a time.
+func capitalised(s string) string {
+	r, size := utf8.DecodeRuneInString(s)
+	if r == utf8.RuneError {
+		return s
+	}
+	return string(unicode.ToUpper(r)) + s[size:]
 }
 
 // ---- duplicates ----

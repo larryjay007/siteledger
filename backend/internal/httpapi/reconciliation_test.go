@@ -348,3 +348,159 @@ func TestAPrintedLineTotalThatDisagreesBecomesAnEvidenceLinkedFinding(t *testing
 		}
 	}
 }
+
+// ---- a document that contradicts its purchase is held out, not counted ----
+
+// clashFixture is a purchase of 100 lengths whose invoice quotes the purchase order but is from a
+// different supplier than the order, so the matcher marks it conflicting. All names are made up.
+// invoiceSupplier and invoiceStatus are what the test varies; invoiceRef "" makes the invoice quote nothing.
+func clashFixture(invoiceSupplier, invoiceStatus string, invoicePORef string) ([]store.Document, map[string]store.Extraction) {
+	priced := func(qty, price string) store.LineItem {
+		it := row("12mm rebar, 12m", "lengths", qty)
+		it.UnitPrice = ptr(price)
+		return it
+	}
+	fields := func(supplier string, extra map[string]string) map[string]string {
+		m := map[string]string{"supplier_name": supplier, "project": "Lekki Phase 2"}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return m
+	}
+	poD, poE := mdoc("po", "01-po.pdf", "purchase_order", "verified", fields("Okafor Steel Ltd", map[string]string{"reference": "PO-S"}), priced("100.0000", "9500.0000"))
+	dnD, dnE := mdoc("dn", "02-dn.pdf", "delivery_note", "verified", fields("Okafor Steel Ltd", map[string]string{"reference": "DN-S", "po_reference": "PO-S"}), row("12mm rebar, 12m", "lengths", "100.0000"))
+	grnD, grnE := mdoc("grn", "03-grn.pdf", "receiving_report", "verified", fields("Okafor Steel Ltd", map[string]string{"reference": "GRN-S", "po_reference": "PO-S", "delivery_note_reference": "DN-S"}), row("12mm rebar, 12m", "lengths", "100.0000"))
+	extra := map[string]string{"reference": "INV-S"}
+	if invoicePORef != "" {
+		extra["po_reference"] = invoicePORef
+	}
+	// 150 lengths at 12000: if it were counted it would be a quantity finding and a price finding.
+	inD, inE := mdoc("inv", "04-invoice.pdf", "invoice", invoiceStatus, fields(invoiceSupplier, extra), priced("150.0000", "12000.0000"))
+	docs := []store.Document{poD, dnD, grnD, inD}
+	return docs, map[string]store.Extraction{poD.ID: poE, dnD.ID: dnE, grnD.ID: grnE, inD.ID: inE}
+}
+
+func TestAVerifiedInvoiceFromAnotherSupplierIsHeldOutAndSaidSo(t *testing.T) {
+	docs, ext := clashFixture("Northgate Cement Ltd", "verified", "PO-S")
+
+	// The matcher still finds the contradiction and still lists the document in the purchase.
+	m := buildMatches(docs, ext, nil)
+	var link *linkView
+	for i := range m.Transactions[0].Documents {
+		if m.Transactions[0].Documents[i].DocumentID == "inv" {
+			link = &m.Transactions[0].Documents[i]
+		}
+	}
+	if link == nil || link.Strength != "conflicting" || len(link.Conflicts) == 0 {
+		t.Fatalf("the matcher's view of the invoice = %+v", link)
+	}
+
+	p := reconcileFixture(docs, ext).Purchases[0]
+	if len(p.Rows) != 1 || p.Rows[0].Invoiced != nil {
+		t.Fatalf("the invoice's 150 reached the totals: %+v", p.Rows)
+	}
+	if *p.Rows[0].Ordered != "100" || *p.Rows[0].Dispatched != "100" || *p.Rows[0].Received != "100" {
+		t.Errorf("the other documents' figures changed: %+v", p.Rows[0])
+	}
+	for _, f := range p.Findings {
+		if f.Kind == "quantity_mismatch" || f.Kind == "price_mismatch" || f.Kind == "amount_mismatch" {
+			t.Errorf("the held invoice produced a finding: %+v", f)
+		}
+		if f.Kind == "missing_document" && strings.Contains(f.Summary, "no invoice") {
+			t.Errorf("an invoice that exists was called missing: %+v", f)
+		}
+	}
+	// It is visible, with the reason, in the "questions" block the page already shows; it is not "waiting".
+	q := strings.Join(p.Questions, " ")
+	for _, want := range []string{"04-invoice.pdf", "is not counted", "Northgate Cement Ltd", "Okafor Steel Ltd"} {
+		if !strings.Contains(q, want) {
+			t.Errorf("the explanation lacks %q: %v", want, p.Questions)
+		}
+	}
+	if len(p.Waiting) != 0 || p.Complete {
+		t.Errorf("waiting=%+v complete=%v: a held document is neither waiting for confirmation nor a complete purchase", p.Waiting, p.Complete)
+	}
+	for _, banned := range []string{"fraud", "misconduct", "theft", "cheat"} {
+		if strings.Contains(strings.ToLower(q), banned) {
+			t.Errorf("the explanation accuses someone: %q", banned)
+		}
+	}
+	// Nothing was discarded: the document is still in the project's matches with its reasons.
+	if len(link.Reasons) == 0 {
+		t.Errorf("the match reasons were lost: %+v", link)
+	}
+}
+
+func TestCorrectingTheContradictionAndConfirmingAgainBringsTheDocumentBack(t *testing.T) {
+	// The existing workflow: the supplier was misread. The person corrects it on the review page, the
+	// document is confirmed again, and the matcher no longer finds a contradiction.
+	docs, ext := clashFixture("Okafor Steel Ltd", "verified", "PO-S")
+	p := reconcileFixture(docs, ext).Purchases[0]
+	if p.Rows[0].Invoiced == nil || *p.Rows[0].Invoiced != "150" {
+		t.Fatalf("a consistent invoice was not counted: %+v", p.Rows[0])
+	}
+	if !p.Complete || strings.Contains(strings.Join(p.Questions, " "), "is not counted") {
+		t.Errorf("complete=%v questions=%v", p.Complete, p.Questions)
+	}
+	// Its real discrepancies are back too, because it is a normal document again.
+	var kinds []string
+	for _, f := range p.Findings {
+		kinds = append(kinds, f.Kind)
+	}
+	if !strings.Contains(strings.Join(kinds, ","), "quantity_mismatch") || !strings.Contains(strings.Join(kinds, ","), "price_mismatch") {
+		t.Errorf("findings = %v, want the quantity and price differences the invoice really shows", kinds)
+	}
+}
+
+func TestAPersonsConfirmedMatchCannotLiftAContradictedDocument(t *testing.T) {
+	docs, ext := clashFixture("Northgate Cement Ltd", "verified", "PO-S")
+	// A confirmation is for a document that quotes nothing. Recorded anyway, it must not override a printed reference that disagrees.
+	decisions := []store.MatchDecision{{DocumentID: "inv", TransactionKey: "po:POS", Decision: "confirmed"}}
+	m := buildMatches(docs, ext, decisions)
+	v := buildReconciliation(m, docs, ext)
+	p := v.Purchases[0]
+	if p.Rows[0].Invoiced != nil {
+		t.Errorf("a confirmed decision brought a contradicted invoice into the totals: %+v", p.Rows[0])
+	}
+	if !strings.Contains(strings.Join(p.Questions, " "), "is not counted") {
+		t.Errorf("questions = %v", p.Questions)
+	}
+}
+
+func TestAReferenceLessInvoiceTheUserConfirmedIsStillCounted(t *testing.T) {
+	// The ordinary workflow for a document that quotes nothing: the matcher suggests, the person confirms,
+	// and the document counts. This must not have changed.
+	docs, ext := clashFixture("Okafor Steel Ltd", "verified", "")
+	m := buildMatches(docs, ext, nil)
+	if len(m.NeedsDecision) != 1 {
+		t.Fatalf("the reference-less invoice should be suggested for a decision: %+v", m)
+	}
+	// Before the person decides it is not in the purchase and not counted.
+	if p := buildReconciliation(m, docs, ext).Purchases[0]; p.Rows[0].Invoiced != nil {
+		t.Errorf("an undecided invoice was counted: %+v", p.Rows[0])
+	}
+	decisions := []store.MatchDecision{{DocumentID: "inv", TransactionKey: "po:POS", Decision: "confirmed"}}
+	m = buildMatches(docs, ext, decisions)
+	p := buildReconciliation(m, docs, ext).Purchases[0]
+	if p.Rows[0].Invoiced == nil || *p.Rows[0].Invoiced != "150" {
+		t.Fatalf("a confirmed match was not counted: %+v", p.Rows[0])
+	}
+	if strings.Contains(strings.Join(p.Questions, " "), "is not counted") {
+		t.Errorf("a confirmed document was held out: %v", p.Questions)
+	}
+}
+
+func TestConfirmedHeldAndWaitingAreThreeDifferentStates(t *testing.T) {
+	// Not confirmed by anyone, and also contradicting: it is waiting, and is not described as held.
+	docs, ext := clashFixture("Northgate Cement Ltd", "ready_for_review", "PO-S")
+	p := reconcileFixture(docs, ext).Purchases[0]
+	if len(p.Waiting) != 1 || p.Waiting[0].DocumentID != "inv" {
+		t.Errorf("waiting = %+v", p.Waiting)
+	}
+	if strings.Contains(strings.Join(p.Questions, " "), "is not counted in this purchase") {
+		t.Errorf("an unconfirmed document was described as held out: %v", p.Questions)
+	}
+	if p.Rows[0].Invoiced != nil {
+		t.Errorf("an unconfirmed document was counted: %+v", p.Rows[0])
+	}
+}
