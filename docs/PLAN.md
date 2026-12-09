@@ -28,7 +28,7 @@ Each stage ends with something that runs, a test that proves it, and a commit.
 If the schedule slips, cut in this order and keep the workflow whole:
 
 1. Image and scanned-document support (OCR). Text PDFs only.
-2. One invoice covering several orders. Not supported: a document sits in exactly one purchase (see `docs/DATABASE.md`), so a multi-order invoice is a known gap, not a cut interface.
+2. One invoice covering several orders. Built narrowly, as an order number on each row (see `docs/DATABASE.md`); only the polish around it is cuttable, never the rule that an invoice nobody has split is held out rather than guessed onto one order.
 3. Dashboard "recent activity" detail; keep the counts.
 4. Material alignment suggestions by the model; fall back to the person pairing rows.
 

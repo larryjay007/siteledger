@@ -51,6 +51,8 @@ delivery date, remarks, totals). `(document_id, field_name)` unique. `value` (cu
 `specification`, `quantity`, `unit`, `unit_price`, `total`, `currency` (default `NGN`),
 plus the same provenance columns as above and `original` (jsonb of the model's row).
 Quantities and money are `NUMERIC(18,4)`. Missing is NULL, never 0.
+`po_reference` (migration 0008, empty by default) is the purchase order a row itself names. An invoice
+that covers several orders carries one on each row; the header holds only one.
 
 **Decision (Stage 6): transactions are derived, not stored.** The first design stored
 `transactions` and `transaction_documents`. Building the matcher showed that was the wrong
@@ -68,8 +70,16 @@ index allows at most one `confirmed` row per document, so a document sits in one
 key no longer exists, its decisions stop applying and nothing is left behind.
 
 Consequence for later stages: a discrepancy identifies its purchase by this key, not by a
-foreign key to a stored group. (The sentence below about one invoice covering several orders
-is still a design goal; the matcher currently places a document in one purchase.)
+foreign key to a stored group.
+
+**One invoice covering several orders: no many-to-many table.** A document is still placed by what it
+prints, and a document naming several purchase orders is not placed whole anywhere. The matcher splits
+it by the order each *row* names (`line_items.po_reference`): each purchase counts only its own rows.
+If any row cannot be assigned (it names no order, or one that is not in the project) the whole document
+is held out of every purchase it names, with the reason, until a person fills in the rows' orders on the
+review page. Nothing is guessed from quantities or materials, and a list of orders is never turned into a
+purchase of its own. The allocation is the row field itself, so it keeps the model's original and the
+source text like every other value.
 
 **Decision (Stage 8): findings are recomputed, a person's decisions are stored.** Same
 reasoning as the purchases: what the reconciler finds is a function of the confirmed
