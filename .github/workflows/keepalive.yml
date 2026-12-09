@@ -1,0 +1,35 @@
+# Keeps the free hosting from going to sleep during the judging period.
+#
+# - Render's free web service sleeps after 15 minutes without a request (the first visitor then waits
+#   about a minute). A request every 5 minutes keeps it awake.
+# - The health check also touches the database, which stops Supabase's free plan from pausing the
+#   project after a week of inactivity.
+#
+# It stops by itself after END_DATE (UTC, YYYYMMDD), so it cannot keep using Render's 750 free hours a
+# month forever. Change END_DATE to extend it, or delete this file to turn it off. It only reads the
+# public health address and sends no data.
+name: Keep awake
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      END_DATE: "20270110"
+      HEALTH_URL: https://siteledger-1.onrender.com/api/health
+    steps:
+      - name: Check the service
+        run: |
+          if [ "$(date -u +%Y%m%d)" -gt "$END_DATE" ]; then
+            echo "Past $END_DATE: not pinging. Edit END_DATE to extend."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 120 --retry 2 --retry-delay 10 "$HEALTH_URL"
+          echo
