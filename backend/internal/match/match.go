@@ -382,7 +382,10 @@ func scoreAgainst(d Doc, tx []Doc) (score int, reasons []string, conflict bool) 
 		for _, o := range tx {
 			for k := range o.Items {
 				cand := &o.Items[k]
-				if materialSimilarity(it.Description, cand.Description) < materialThreshold {
+				// The same material means alike in words AND not contradicted or unconfirmed by the
+				// specifications (see MaterialFit). A row that is only "unverified" is not counted as the
+				// same material here: a person decides, instead of the score quietly assuming it.
+				if _, fit := MaterialFit(it.Description, it.Specification, cand.Description, cand.Specification); fit != FitCompatible {
 					continue
 				}
 				if same == nil {
