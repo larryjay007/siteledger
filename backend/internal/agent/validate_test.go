@@ -342,3 +342,26 @@ func TestAStatementWithNoSourcesHasAnEmptyListNotNull(t *testing.T) {
 		t.Errorf("report JSON = %s", b)
 	}
 }
+
+// The program writes a value's unit after it ("8 lengths"). A model that writes the unit as well
+// ("{F5} lengths") must not make it read "8 lengths lengths".
+func TestAUnitTheModelRepeatsIsNotWrittenTwice(t *testing.T) {
+	e, l := seen(t, ToolGetFinding)
+	diff := idOf(t, l, "difference", "8", "")
+	for text, want := range map[string]string{
+		"The difference is {" + diff + "} lengths.":           "The difference is 8 lengths.",
+		"The difference is {" + diff + "} LENGTHS of rebar.":  "The difference is 8 lengths of rebar.",
+		"The difference is {" + diff + "}.":                   "The difference is 8 lengths.",
+		"The difference is {" + diff + "} lengthsabc.":        "The difference is 8 lengths lengthsabc.",
+		"The difference is {" + diff + "} bars, not lengths.": "The difference is 8 lengths bars, not lengths.",
+	} {
+		c, why := checkClaim(e, RawClaim{Classification: ClaimQuestion, Text: text})
+		if why != "" {
+			t.Errorf("%q refused: %s", text, why)
+			continue
+		}
+		if c.Text != want {
+			t.Errorf("%q became %q, want %q", text, c.Text, want)
+		}
+	}
+}

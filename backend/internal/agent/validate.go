@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -47,24 +48,34 @@ func checkText(text string, l *Ledger, allowQuotes bool) (out string, used []str
 
 	// Placeholders first: each must be a fact the agent was shown, and one that carries a value.
 	var bad string
-	out = placeholder.ReplaceAllStringFunc(text, func(m string) string {
-		id := m[1 : len(m)-1]
+	var sb strings.Builder
+	last := 0
+	for _, loc := range placeholder.FindAllStringSubmatchIndex(text, -1) {
+		sb.WriteString(text[last:loc[0]])
+		last = loc[1]
+		id := "F" + text[loc[2]:loc[3]]
 		f, ok := l.Get(id)
 		switch {
 		case !ok:
 			bad = fmt.Sprintf("it refers to %s, which no tool returned", id)
-			return m
+			sb.WriteString(text[loc[0]:loc[1]])
+			continue
 		case f.Value == "":
 			bad = fmt.Sprintf("it puts %s in the text, but that fact has no figure to quote", id)
-			return m
+			sb.WriteString(text[loc[0]:loc[1]])
+			continue
 		}
 		used = append(used, id)
-		v := f.Value
+		sb.WriteString(f.Value)
 		if f.Unit != "" {
-			v += " " + f.Unit
+			sb.WriteString(" " + f.Unit)
+			// The program writes the unit after the value, so a model that also writes it ("{F5} lengths")
+			// must not make it appear twice.
+			last += repeatedUnit(text[last:], f.Unit)
 		}
-		return v
-	})
+	}
+	sb.WriteString(text[last:])
+	out = sb.String()
 	if bad != "" {
 		return "", nil, bad
 	}
@@ -219,4 +230,19 @@ func (e *env) BuildReport(ctx context.Context, raw RawReport, steps []Step) *Rep
 		}
 	}
 	return r
+}
+
+// repeatedUnit returns how many bytes at the start of rest are a space and the unit again, as a whole word
+// ("{F5} lengths": after the program has written "8 lengths", the model's " lengths" is dropped). 0 if not.
+func repeatedUnit(rest, unit string) int {
+	trimmed := strings.TrimLeft(rest, " ")
+	if len(trimmed) < len(unit) || !strings.EqualFold(trimmed[:len(unit)], unit) {
+		return 0
+	}
+	if after := trimmed[len(unit):]; after != "" {
+		if r, _ := utf8.DecodeRuneInString(after); unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return 0
+		}
+	}
+	return len(rest) - len(trimmed) + len(unit)
 }
