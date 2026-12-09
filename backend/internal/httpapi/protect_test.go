@@ -121,3 +121,20 @@ func TestClientAddressPrefersProxyHeader(t *testing.T) {
 		t.Fatalf("got %q", clientAddress(r))
 	}
 }
+
+// Copying the demo stores a copy of every file in it, so it counts against the same allowance as
+// uploads and cannot be used to fill the free storage.
+func TestCopyingTheDemoUsesTheExpensiveAllowance(t *testing.T) {
+	clock := &fakeClock{t: time.Unix(1_800_000_000, 0)}
+	l := newLimiter(rateLimits{Expensive: []limit{{Max: 2, Window: time.Hour}}}, clock.now)
+	h := withRateLimit(l, ok200())
+	cp := "/api/projects/p1/copy"
+	for i := 0; i < 2; i++ {
+		if do(h, "POST", cp, "1.1.1.1").Code != 200 {
+			t.Fatalf("copy %d should be allowed", i+1)
+		}
+	}
+	if do(h, "POST", cp, "1.1.1.1").Code != 429 {
+		t.Fatal("a third copy within the hour should be refused")
+	}
+}

@@ -110,15 +110,17 @@ func keepSince(ts []time.Time, cutoff time.Time) []time.Time {
 	return ts[i:]
 }
 
-// isExpensive is true for the two requests that spend the reading quota.
+// isExpensive is true for the requests that spend the reading quota, and for copying the demo, which
+// stores a copy of every file in it.
 func isExpensive(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
 	// api/projects/{id}/documents            (upload)
+	// api/projects/{id}/copy                 (make a copy of the demo)
 	// api/projects/{id}/documents/{id}/extract (read again)
-	if len(parts) == 4 && parts[0] == "api" && parts[1] == "projects" && parts[3] == "documents" {
+	if len(parts) == 4 && parts[0] == "api" && parts[1] == "projects" && (parts[3] == "documents" || parts[3] == "copy") {
 		return true
 	}
 	return len(parts) == 6 && parts[0] == "api" && parts[1] == "projects" && parts[3] == "documents" && parts[5] == "extract"

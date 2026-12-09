@@ -26,7 +26,7 @@ erDiagram
 
 ## Tables
 
-**`projects`**: `id` (uuid), `name` (required), `description`, `created_at`, `updated_at`.
+**`projects`**: `id` (uuid), `name` (required), `description`, `read_only`, `created_at`, `updated_at`. A read-only project (the shared demo) can be read and copied through the API, never changed: every route that writes refuses it with 403. Migration 0009 locks the demo by its name once; a project created afterwards is never read-only. `POST /api/projects/{id}/copy` turns the demo into an ordinary project in one transaction (documents, page text, model runs, values and rows with the model's original reading beside each correction, and match decisions; not the findings, which are derived). The copy gets its own file names, because a stored file name is unique.
 
 **`documents`**: one row per upload. `project_id` (FK, cascade), `original_filename` (for
 display only), `stored_name` (random, unique: the only name used on disk), `sha256`,

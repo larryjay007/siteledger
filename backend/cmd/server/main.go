@@ -84,7 +84,7 @@ func main() {
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
 		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Text: &pdftext.Pdftotext{Binary: cfg.PdftotextPath}, Jobs: jobs, Matches: db,
-			Discrepancies: db, Database: db, Web: web, AllowedOrigins: cfg.AllowedOrigins}),
+			Copier: db, Discrepancies: db, Database: db, Web: web, AllowedOrigins: cfg.AllowedOrigins}),
 		// Without a limit, a client that opens a connection and never finishes sending
 		// its headers holds that connection forever. Always set these.
 		ReadHeaderTimeout: 5 * time.Second,

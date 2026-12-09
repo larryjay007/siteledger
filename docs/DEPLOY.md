@@ -104,4 +104,6 @@ and read. If that job is green, the image will start on a host that follows the 
 
 - **No sign-in.** Anyone with the address can use it. Writes are rate-limited per visitor, but that is a
   guard against runaway scripts, not access control. Accounts are the first thing real records would need.
+  The shared demo project is read-only so one visitor cannot spoil it for the next; "Make my own copy"
+  gives each visitor an editable copy (no model calls). Projects people create are open to everyone.
 - **One API instance.** Rate-limit counters are in memory and reset on restart.

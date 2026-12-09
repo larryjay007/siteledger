@@ -12,19 +12,21 @@ import (
 
 // Project is one construction project. The json tags are the names the web app sees.
 type Project struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// ReadOnly projects (the shared demo) cannot be changed through the API, only read and copied.
+	ReadOnly  bool      `json:"readOnly"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // id is read as text ("id::text") so the Go side holds a plain string.
-const projectColumns = "id::text, name, description, created_at, updated_at"
+const projectColumns = "id::text, name, description, read_only, created_at, updated_at"
 
 func scanProject(row pgx.Row) (Project, error) {
 	var p Project
-	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.CreatedAt, &p.UpdatedAt)
+	err := row.Scan(&p.ID, &p.Name, &p.Description, &p.ReadOnly, &p.CreatedAt, &p.UpdatedAt)
 	return p, err
 }
 

@@ -49,7 +49,9 @@ type Deps struct {
 	// Discrepancies keeps the reconciler's findings and a person's status for each. When nil,
 	// findings are shown but not recorded.
 	Discrepancies DiscrepancyStore
-	Database      Pinger
+	// Copier makes an editable copy of the read-only demo. When nil, copying is off.
+	Copier   Copier
+	Database Pinger
 	// Web is the built frontend. When set, the server also serves the pages, so one program and
 	// one address are all a deployment needs. When nil, only the API is served (local development
 	// serves the pages with Vite).
@@ -82,31 +84,34 @@ func NewRouter(deps Deps) http.Handler {
 		mux.HandleFunc("GET /api/projects/{id}", h.getProject)
 		// Documents belong to a project, so they need both stores and the file storage.
 		if deps.Documents != nil && deps.Files != nil {
-			mux.HandleFunc("POST /api/projects/{id}/documents", h.uploadDocument)
+			if deps.Copier != nil {
+				mux.HandleFunc("POST /api/projects/{id}/copy", h.copyProject)
+			}
+			mux.HandleFunc("POST /api/projects/{id}/documents", h.writable(h.uploadDocument))
 			mux.HandleFunc("GET /api/projects/{id}/documents", h.listDocuments)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}", h.getDocument)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/file", h.downloadDocument)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/pages", h.listPages)
 			mux.HandleFunc("GET /api/projects/{id}/documents/{docId}/extraction", h.getExtraction)
-			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/fields/{name}", h.setField)
-			mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/line-items", h.addLineItem)
-			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/line-items/{itemId}", h.updateLineItem)
-			mux.HandleFunc("DELETE /api/projects/{id}/documents/{docId}/line-items/{itemId}", h.deleteLineItem)
-			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/type", h.setDocumentType)
-			mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/verify", h.verifyDocument)
+			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/fields/{name}", h.writable(h.setField))
+			mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/line-items", h.writable(h.addLineItem))
+			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/line-items/{itemId}", h.writable(h.updateLineItem))
+			mux.HandleFunc("DELETE /api/projects/{id}/documents/{docId}/line-items/{itemId}", h.writable(h.deleteLineItem))
+			mux.HandleFunc("PUT /api/projects/{id}/documents/{docId}/type", h.writable(h.setDocumentType))
+			mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/verify", h.writable(h.verifyDocument))
 			if deps.Jobs != nil {
-				mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/extract", h.extractDocument)
+				mux.HandleFunc("POST /api/projects/{id}/documents/{docId}/extract", h.writable(h.extractDocument))
 			}
 			if deps.Matches != nil {
 				mux.HandleFunc("GET /api/projects/{id}/matches", h.getMatches)
-				mux.HandleFunc("PUT /api/projects/{id}/matches/decisions", h.decideMatch)
-				mux.HandleFunc("DELETE /api/projects/{id}/matches/decisions", h.undoMatchDecision)
+				mux.HandleFunc("PUT /api/projects/{id}/matches/decisions", h.writable(h.decideMatch))
+				mux.HandleFunc("DELETE /api/projects/{id}/matches/decisions", h.writable(h.undoMatchDecision))
 				mux.HandleFunc("GET /api/projects/{id}/reconciliation", h.getReconciliation)
 				if deps.Discrepancies != nil {
 					mux.HandleFunc("GET /api/projects/{id}/discrepancies", h.listDiscrepancies)
 					mux.HandleFunc("GET /api/projects/{id}/discrepancies/{discId}", h.getDiscrepancy)
-					mux.HandleFunc("PUT /api/projects/{id}/discrepancies/{discId}/status", h.setDiscrepancyStatus)
-					mux.HandleFunc("POST /api/projects/{id}/discrepancies/{discId}/notes", h.addDiscrepancyNote)
+					mux.HandleFunc("PUT /api/projects/{id}/discrepancies/{discId}/status", h.writable(h.setDiscrepancyStatus))
+					mux.HandleFunc("POST /api/projects/{id}/discrepancies/{discId}/notes", h.writable(h.addDiscrepancyNote))
 					mux.HandleFunc("GET /api/projects/{id}/dashboard", h.getDashboard)
 				}
 			}

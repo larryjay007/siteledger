@@ -1175,3 +1175,180 @@ func TestARowKeepsItsOwnPurchaseOrder(t *testing.T) {
 		t.Errorf("clearing the order number did not stick: %q", ex.Items[0].POReference)
 	}
 }
+
+// A read-only project (the shared demo) can be copied into an ordinary one that a person may change.
+// The copy must be a faithful, independent copy: same readings, same corrections beside their
+// originals, same decisions, its own rows and its own file names, and the source untouched.
+func TestACopyOfTheDemoIsAFaithfulAndIndependentProject(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+
+	src, _ := s.CreateProject(ctx, "Source", "the demo")
+	a, _ := s.AddDocument(ctx, newDoc(src.ID, "c0c0aaaaaaaaaaaa.pdf", strings.Repeat("a", 64)))
+	dup, _ := s.AddDocument(ctx, newDoc(src.ID, "c0c0bbbbbbbbbbbb.pdf", strings.Repeat("a", 64))) // same bytes: flagged as a copy of a
+	if dup.DuplicateOf == nil || *dup.DuplicateOf != a.ID {
+		t.Fatalf("setup: the second upload should be flagged as a copy of the first: %+v", dup)
+	}
+	if _, err := s.SaveDocumentText(ctx, a.ID, []string{"page one text", "page two text"}); err != nil {
+		t.Fatal(err)
+	}
+	n := sampleExtraction()
+	n.Items[0].POReference = "PO-101"
+	if _, err := s.SaveExtraction(ctx, a.ID, n); err != nil {
+		t.Fatal(err)
+	}
+	// A person corrects a value and a row, then confirms: the model's reading must travel too.
+	if err := s.SetField(ctx, src.ID, a.ID, "reference", "INV-CORRECTED", "INV-CORRECTED"); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ := s.GetExtraction(ctx, src.ID, a.ID)
+	row := LineItemEdit{Description: ex.Items[0].Description, Unit: "lengths", POReference: "PO-102", Quantity: "92.0000", RawQuantity: "92"}
+	if err := s.UpdateLineItem(ctx, src.ID, a.ID, ex.Items[0].ID, row); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.VerifyDocument(ctx, src.ID, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveMatchDecision(ctx, src.ID, dup.ID, "po:X", "confirmed"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveMatchDecision(ctx, src.ID, dup.ID, "po:Y", "rejected"); err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{"c0c0aaaaaaaaaaaa.pdf": "e1e1aaaaaaaaaaaa.pdf", "c0c0bbbbbbbbbbbb.pdf": "e1e1bbbbbbbbbbbb.pdf"}
+
+	// Only a read-only project may be copied.
+	if _, err := s.CopyProject(ctx, src.ID, "Copy", "", names); !errors.Is(err, ErrNotCopyable) {
+		t.Fatalf("copying an ordinary project: err = %v, want ErrNotCopyable", err)
+	}
+	if _, err := s.CopyProject(ctx, "not-a-uuid", "Copy", "", names); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("copying a project that does not exist: err = %v, want ErrNotFound", err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE projects SET read_only = true WHERE id = $1::uuid", src.ID); err != nil {
+		t.Fatal(err)
+	}
+	// A document with no new file name must stop the whole copy, leaving nothing behind.
+	if _, err := s.CopyProject(ctx, src.ID, "Copy", "", map[string]string{"c0c0aaaaaaaaaaaa.pdf": "e1e1aaaaaaaaaaaa.pdf"}); err == nil {
+		t.Fatal("a copy with a missing file name should fail")
+	}
+	if all, _ := s.ListProjects(ctx); len(all) != 1 {
+		t.Fatalf("a failed copy left a project behind: %d projects", len(all))
+	}
+
+	cp, err := s.CopyProject(ctx, src.ID, "My copy", "own copy", names)
+	if err != nil {
+		t.Fatalf("CopyProject: %v", err)
+	}
+	if cp.ID == src.ID || cp.ReadOnly || cp.Name != "My copy" || cp.Description != "own copy" {
+		t.Fatalf("copy = %+v, want a new, editable project", cp)
+	}
+
+	docs, _ := s.ListDocuments(ctx, cp.ID)
+	if len(docs) != 2 {
+		t.Fatalf("the copy has %d documents, want 2", len(docs))
+	}
+	byName := map[string]Document{}
+	for _, d := range docs {
+		byName[d.StoredName] = d
+		if d.ID == a.ID || d.ID == dup.ID {
+			t.Errorf("a copied document kept the original's id: %s", d.ID)
+		}
+	}
+	ca, cdup := byName["e1e1aaaaaaaaaaaa.pdf"], byName["e1e1bbbbbbbbbbbb.pdf"]
+	if ca.ID == "" || cdup.ID == "" {
+		t.Fatalf("copied documents are not stored under the new file names: %+v", byName)
+	}
+	if ca.OriginalFilename != a.OriginalFilename || ca.SHA256 != a.SHA256 || ca.Status != "verified" || ca.DocType == nil || *ca.DocType != "invoice" {
+		t.Errorf("copied document = %+v, want the same name, hash, type and confirmed status", ca)
+	}
+	if cdup.DuplicateOf == nil || *cdup.DuplicateOf != ca.ID {
+		t.Errorf("the copied duplicate must point at its own copy of the first upload, got %v (copy %s, original %s)", cdup.DuplicateOf, ca.ID, a.ID)
+	}
+
+	pages, _ := s.ListPages(ctx, cp.ID, ca.ID)
+	if len(pages) != 2 || pages[0].Text != "page one text" || pages[1].Text != "page two text" {
+		t.Errorf("copied pages = %+v", pages)
+	}
+	got, err := s.GetExtraction(ctx, cp.ID, ca.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Run == nil || got.Run.Model != "test-model" || len(got.Run.Warnings) != 1 {
+		t.Errorf("the model's run was not copied: %+v", got.Run)
+	}
+	var ref *Field
+	for i := range got.Fields {
+		if got.Fields[i].Name == "reference" {
+			ref = &got.Fields[i]
+		}
+	}
+	if ref == nil || ref.Value != "INV-CORRECTED" || ref.OriginalValue == nil || *ref.OriginalValue != "INV-2026-3351" || ref.Source != "user_corrected" {
+		t.Errorf("a corrected value must keep the model's reading beside it: %+v", ref)
+	}
+	if len(got.Items) != 2 || got.Items[0].POReference != "PO-102" || got.Items[0].Quantity == nil || *got.Items[0].Quantity != "92.0000" {
+		t.Fatalf("copied rows = %+v", got.Items)
+	}
+	var original map[string]any
+	if err := json.Unmarshal(got.Items[0].Original, &original); err != nil || original["quantity"] != "100.0000" || original["poReference"] != "PO-101" {
+		t.Errorf("a corrected row must keep the model's reading: %s (%v)", got.Items[0].Original, err)
+	}
+	if got.Items[0].ID == ex.Items[0].ID {
+		t.Error("a copied row kept the original's id")
+	}
+
+	dec, _ := s.ListMatchDecisions(ctx, cp.ID)
+	seen := map[string]string{}
+	for _, d := range dec {
+		if d.DocumentID != cdup.ID {
+			t.Errorf("a copied decision points at %s, want the copy's document %s", d.DocumentID, cdup.ID)
+		}
+		seen[d.TransactionKey] = d.Decision
+	}
+	if len(seen) != 2 || seen["po:X"] != "confirmed" || seen["po:Y"] != "rejected" {
+		t.Errorf("copied decisions = %v", seen)
+	}
+
+	// The two are independent: changing the copy must not touch the demo, and the copy is editable.
+	if err := s.SetField(ctx, cp.ID, ca.ID, "reference", "CHANGED-IN-COPY", "CHANGED-IN-COPY"); err != nil {
+		t.Fatalf("editing the copy: %v", err)
+	}
+	orig, _ := s.GetExtraction(ctx, src.ID, a.ID)
+	for _, f := range orig.Fields {
+		if f.Name == "reference" && f.Value != "INV-CORRECTED" {
+			t.Errorf("editing the copy changed the source: %q", f.Value)
+		}
+	}
+	if d, _ := s.GetDocument(ctx, src.ID, a.ID); d.Status != "verified" {
+		t.Errorf("editing the copy reopened the source document: %s", d.Status)
+	}
+	// The source is exactly as it was.
+	if sd, _ := s.ListDocuments(ctx, src.ID); len(sd) != 2 {
+		t.Errorf("the source has %d documents, want 2", len(sd))
+	}
+}
+
+func TestANewProjectIsNeverReadOnlyAndTheDemoIsLockedByMigration(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "Lekki Phase 2 (SYNTHETIC DEMO)", "")
+	if p.ReadOnly {
+		t.Error("a project made through the API must never start read-only, whatever it is called")
+	}
+	// The migration locks the demo that exists when it runs; check its SQL does, on a fresh run.
+	if _, err := pool.Exec(ctx, "DELETE FROM schema_migrations WHERE version = 9; ALTER TABLE projects DROP COLUMN read_only"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetProject(ctx, p.ID)
+	if !got.ReadOnly {
+		t.Error("the migration should lock the existing project called Lekki Phase 2 (SYNTHETIC DEMO)")
+	}
+	other, _ := s.CreateProject(ctx, "Something else", "")
+	if other.ReadOnly {
+		t.Error("only the demo is locked")
+	}
+}

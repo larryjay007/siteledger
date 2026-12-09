@@ -117,6 +117,8 @@ every push, including building the Docker image and starting it beside a databas
 
 - **No sign-in.** Anyone with the address can use it. That suits a demo with synthetic data and is
   wrong for real records. Accounts and per-company data are the first thing a real deployment needs.
+  The shared demo project is read-only, so every visitor finds it as the first did; **Make my own copy**
+  gives you an editable copy (no model calls) in which you can correct, confirm and record decisions.
 - **Free hosting.** The API sleeps when idle, so the first request after a quiet spell can take up to a
   minute (the page says so while it waits). The model's free tier allows about 20 requests a day per
   model, so reading many new documents in one day is limited. The demo project is already read.
