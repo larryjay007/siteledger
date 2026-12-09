@@ -198,3 +198,27 @@ func TestStoreFailuresDoNotLeak(t *testing.T) {
 		t.Errorf("status %d body %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestARowsOwnPurchaseOrderIsPassedOnAndLimited(t *testing.T) {
+	env := reviewEnv(t)
+	rec := serve(env.router, http.MethodPut, docPath+"/line-items/33333333-3333-3333-3333-333333333333",
+		`{"description":"Cement","poReference":"  PO-102 ","quantity":"50"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if env.docs.lastEdit.POReference != "PO-102" {
+		t.Errorf("the store got %q, want the trimmed order number", env.docs.lastEdit.POReference)
+	}
+	before := len(env.docs.calls)
+	long := `{"description":"Cement","poReference":"` + strings.Repeat("P", 101) + `"}`
+	if rec := serve(env.router, http.MethodPost, docPath+"/line-items", long); rec.Code != http.StatusBadRequest {
+		t.Errorf("an over-long order number: status = %d, want 400", rec.Code)
+	}
+	if len(env.docs.calls) != before {
+		t.Errorf("a bad order number reached the store")
+	}
+	// Leaving it out is the normal case.
+	if rec := serve(env.router, http.MethodPost, docPath+"/line-items", `{"description":"Cement"}`); rec.Code != http.StatusOK || env.docs.lastEdit.POReference != "" {
+		t.Errorf("a row without one: status %d, got %q", rec.Code, env.docs.lastEdit.POReference)
+	}
+}

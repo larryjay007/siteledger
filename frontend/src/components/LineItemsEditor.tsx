@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { sourceLabel } from '../lib/documentLabels'
 import type { LineItem, LineItemInput } from '../types/api'
 
-const EMPTY: LineItemInput = { description: '', specification: '', unit: '', quantity: '', unitPrice: '', total: '' }
+const EMPTY: LineItemInput = { description: '', specification: '', unit: '', poReference: '', quantity: '', unitPrice: '', total: '' }
 
 interface Props {
   items: LineItem[]
@@ -81,6 +81,7 @@ function inputFrom(item: LineItem): LineItemInput {
     description: item.description,
     specification: item.specification,
     unit: item.unit,
+    poReference: item.poReference,
     quantity: item.rawQuantity,
     unitPrice: item.rawUnitPrice,
     total: item.rawTotal,
@@ -161,6 +162,17 @@ function ItemInputs({ value, onChange, idPrefix, compact }: InputsProps) {
           Specification
         </label>
         <input id={`${idPrefix}-specification`} value={value.specification} placeholder="Specification (if printed)" onChange={(e) => onChange({ ...value, specification: e.target.value })} />
+      </div>
+      <div className="item-inputs__cell cell--full">
+        <label htmlFor={`${idPrefix}-poReference`} className={compact ? 'visually-hidden' : undefined}>
+          Purchase order of this row
+        </label>
+        <input
+          id={`${idPrefix}-poReference`}
+          value={value.poReference}
+          placeholder="Purchase order of this row (only if the row names one)"
+          onChange={(e) => onChange({ ...value, poReference: e.target.value })}
+        />
       </div>
     </div>
   )

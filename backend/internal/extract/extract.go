@@ -40,6 +40,8 @@ type Item struct {
 	Description   string
 	Specification string
 	Unit          string
+	// POReference is the purchase order number this row itself prints, or empty.
+	POReference string
 	// Quantity, UnitPrice and Total are exact decimals ("92.0000"), or empty when the
 	// document does not show them or they could not be read.
 	Quantity     string
@@ -88,6 +90,7 @@ type modelAnswer struct {
 		Unit          string `json:"unit"`
 		UnitPrice     string `json:"unit_price"`
 		Total         string `json:"total"`
+		POReference   string `json:"po_reference"`
 		Page          int    `json:"page"`
 		Quote         string `json:"quote"`
 	} `json:"line_items"`
@@ -95,7 +98,7 @@ type modelAnswer struct {
 
 // PromptVersion names the current rules and schema. It is stored with every run, so a result
 // can be traced to the instructions that produced it. Change it whenever either changes.
-const PromptVersion = "v2"
+const PromptVersion = "v3"
 
 // ErrInvalidAnswer means the model's answer was not the JSON that was asked for.
 var ErrInvalidAnswer = errors.New("the model's answer was not in the expected form")
@@ -287,6 +290,7 @@ func (v *validator) checkItems(a modelAnswer) {
 			Description:   strings.TrimSpace(li.Description),
 			Specification: strings.TrimSpace(li.Specification),
 			Unit:          strings.TrimSpace(li.Unit),
+			POReference:   strings.TrimSpace(li.POReference),
 			Page:          li.Page,
 			Quote:         li.Quote,
 		}
@@ -299,6 +303,11 @@ func (v *validator) checkItems(a modelAnswer) {
 		if item.Specification != "" && !valueInQuote(item.Specification, li.Quote) {
 			v.warn("Row %d: the specification %q is not in the row, so it was left empty.", row, item.Specification)
 			item.Specification = ""
+		}
+
+		if item.POReference != "" && !valueInQuote(item.POReference, li.Quote) {
+			v.warn("Row %d: the purchase order %q is not in the row, so it was left empty.", row, item.POReference)
+			item.POReference = ""
 		}
 
 		var qty, price, total *big.Rat

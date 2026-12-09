@@ -195,7 +195,7 @@ func toNewExtraction(r extract.Result, provider, model string) store.NewExtracti
 	}
 	for _, it := range r.Items {
 		n.Items = append(n.Items, store.NewItem{
-			Description: it.Description, Specification: it.Specification, Unit: it.Unit,
+			Description: it.Description, Specification: it.Specification, Unit: it.Unit, POReference: it.POReference,
 			Quantity: it.Quantity, UnitPrice: it.UnitPrice, Total: it.Total,
 			RawQuantity: it.RawQuantity, RawUnitPrice: it.RawUnitPrice, RawTotal: it.RawTotal,
 			Page: it.Page, Excerpt: it.Quote,

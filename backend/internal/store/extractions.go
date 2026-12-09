@@ -30,11 +30,13 @@ type Field struct {
 // LineItem is one material row of a document, as stored. Quantities and money are decimal
 // text ("92.0000"), or null when the document does not show them.
 type LineItem struct {
-	ID            string          `json:"id"`
-	LineNumber    int             `json:"lineNumber"`
-	Description   string          `json:"description"`
-	Specification string          `json:"specification"`
-	Unit          string          `json:"unit"`
+	ID            string `json:"id"`
+	LineNumber    int    `json:"lineNumber"`
+	Description   string `json:"description"`
+	Specification string `json:"specification"`
+	Unit          string `json:"unit"`
+	// POReference is the purchase order this row itself names ("" when it names none).
+	POReference   string          `json:"poReference"`
 	Quantity      *string         `json:"quantity"`
 	UnitPrice     *string         `json:"unitPrice"`
 	Total         *string         `json:"total"`
@@ -78,6 +80,7 @@ type NewItem struct {
 	Description   string `json:"description"`
 	Specification string `json:"specification"`
 	Unit          string `json:"unit"`
+	POReference   string `json:"poReference"`
 	// Exact decimals such as "92.0000", or "" for none.
 	Quantity     string `json:"quantity"`
 	UnitPrice    string `json:"unitPrice"`
@@ -172,11 +175,11 @@ func (s *Store) SaveExtraction(ctx context.Context, documentID string, n NewExtr
 		original, _ := json.Marshal(it)
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO line_items (document_id, line_number, description, specification, unit, quantity, unit_price, total,
-				raw_quantity, raw_unit_price, raw_total, source, source_page, source_excerpt, original)
-			VALUES ($1::uuid, $2, $3, $4, $5, $6::numeric, $7::numeric, $8::numeric, $9, $10, $11, 'ai', $12, $13, $14)`,
+				raw_quantity, raw_unit_price, raw_total, source, source_page, source_excerpt, original, po_reference)
+			VALUES ($1::uuid, $2, $3, $4, $5, $6::numeric, $7::numeric, $8::numeric, $9, $10, $11, 'ai', $12, $13, $14, $15)`,
 			documentID, i+1, it.Description, it.Specification, it.Unit,
 			nullIf(it.Quantity), nullIf(it.UnitPrice), nullIf(it.Total),
-			it.RawQuantity, it.RawUnitPrice, it.RawTotal, nullIfZero(it.Page), it.Excerpt, original); err != nil {
+			it.RawQuantity, it.RawUnitPrice, it.RawTotal, nullIfZero(it.Page), it.Excerpt, original, it.POReference); err != nil {
 			return Document{}, fmt.Errorf("saving row %d: %w", i+1, err)
 		}
 	}
@@ -280,7 +283,7 @@ func (s *Store) GetExtraction(ctx context.Context, projectID, documentID string)
 	rows, err = s.pool.Query(ctx, `
 		SELECT id::text, line_number, description, specification, unit,
 		       quantity::text, unit_price::text, total::text, currency,
-		       raw_quantity, raw_unit_price, raw_total, source, verified, source_page, source_excerpt, original
+		       raw_quantity, raw_unit_price, raw_total, source, verified, source_page, source_excerpt, original, po_reference
 		FROM line_items WHERE document_id = $1::uuid ORDER BY line_number`, documentID)
 	if err != nil {
 		return Extraction{}, fmt.Errorf("reading rows: %w", err)
@@ -290,7 +293,7 @@ func (s *Store) GetExtraction(ctx context.Context, projectID, documentID string)
 		var li LineItem
 		if err := rows.Scan(&li.ID, &li.LineNumber, &li.Description, &li.Specification, &li.Unit,
 			&li.Quantity, &li.UnitPrice, &li.Total, &li.Currency,
-			&li.RawQuantity, &li.RawUnitPrice, &li.RawTotal, &li.Source, &li.Verified, &li.SourcePage, &li.SourceExcerpt, &li.Original); err != nil {
+			&li.RawQuantity, &li.RawUnitPrice, &li.RawTotal, &li.Source, &li.Verified, &li.SourcePage, &li.SourceExcerpt, &li.Original, &li.POReference); err != nil {
 			return Extraction{}, fmt.Errorf("reading a row: %w", err)
 		}
 		out.Items = append(out.Items, li)

@@ -387,3 +387,77 @@ func TestTheSchemaIsValidJSONAndMatchesTheFieldList(t *testing.T) {
 		}
 	}
 }
+
+// A row's own purchase order number is kept only when the row prints it.
+func TestARowKeepsItsOwnPurchaseOrderOnlyIfTheRowPrintsIt(t *testing.T) {
+	const page = `TAX INVOICE
+No  PO No   Description        Qty  Unit
+1   PO-101  Portland cement     100  bags
+2   PO-102  Portland cement     50   bags
+3           Nails               1    kg`
+	ans := answer(t, m{
+		"doc_type":          "invoice",
+		"doc_type_evidence": m{"page": 1, "quote": "TAX INVOICE"},
+		"fields":            []m{},
+		"line_items": []m{
+			// the row prints its order number: kept
+			{"description": "Portland cement", "quantity": "100", "unit": "bags", "po_reference": "PO-101", "page": 1,
+				"quote": "1 PO-101 Portland cement 100 bags"},
+			// the model names an order that this row does not print: dropped, with a warning, never stored
+			{"description": "Portland cement", "quantity": "50", "unit": "bags", "po_reference": "PO-999", "page": 1,
+				"quote": "2 PO-102 Portland cement 50 bags"},
+			// none given: empty
+			{"description": "Nails", "quantity": "1", "unit": "kg", "page": 1, "quote": "3 Nails 1 kg"},
+		},
+	})
+	res, err := Run(context.Background(), &fakeModel{answer: ans}, []string{page})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 3 {
+		t.Fatalf("items = %+v (warnings %v)", res.Items, res.Warnings)
+	}
+	if res.Items[0].POReference != "PO-101" {
+		t.Errorf("row 1 = %q, want the printed order number", res.Items[0].POReference)
+	}
+	if res.Items[1].POReference != "" {
+		t.Errorf("row 2 kept an order number the row does not print: %q", res.Items[1].POReference)
+	}
+	if res.Items[2].POReference != "" {
+		t.Errorf("row 3 = %q, want empty", res.Items[2].POReference)
+	}
+	var warned bool
+	for _, w := range res.Warnings {
+		if strings.Contains(w, "PO-999") {
+			warned = true
+		}
+	}
+	if !warned {
+		t.Errorf("dropping an unprinted order number was not reported: %v", res.Warnings)
+	}
+}
+
+func TestTheSchemaOffersARowPurchaseOrderButDoesNotRequireIt(t *testing.T) {
+	var schema struct {
+		Properties struct {
+			LineItems struct {
+				Items struct {
+					Properties map[string]json.RawMessage `json:"properties"`
+					Required   []string                   `json:"required"`
+				} `json:"items"`
+			} `json:"line_items"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(responseSchema(), &schema); err != nil {
+		t.Fatal(err)
+	}
+	it := schema.Properties.LineItems.Items
+	if _, ok := it.Properties["po_reference"]; !ok {
+		t.Errorf("the schema does not offer po_reference on a row")
+	}
+	for _, r := range it.Required {
+		if r == "po_reference" {
+			t.Errorf("po_reference must be optional: most rows print no order number")
+		}
+	}
+}

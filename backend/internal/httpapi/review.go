@@ -22,6 +22,7 @@ const (
 	maxDescriptionChars  = 500
 	maxSpecificationChar = 300
 	maxUnitChars         = 50
+	maxReferenceChars    = 100
 )
 
 // decodeJSON reads one JSON object from the request into v. It writes the error response
@@ -106,6 +107,7 @@ type lineItemRequest struct {
 	Description   string `json:"description"`
 	Specification string `json:"specification"`
 	Unit          string `json:"unit"`
+	POReference   string `json:"poReference"`
 	Quantity      string `json:"quantity"`
 	UnitPrice     string `json:"unitPrice"`
 	Total         string `json:"total"`
@@ -118,6 +120,7 @@ func toEdit(w http.ResponseWriter, req lineItemRequest) (store.LineItemEdit, boo
 		Description:   strings.TrimSpace(req.Description),
 		Specification: strings.TrimSpace(req.Specification),
 		Unit:          strings.TrimSpace(req.Unit),
+		POReference:   strings.TrimSpace(req.POReference),
 	}
 	switch {
 	case e.Description == "":
@@ -131,6 +134,9 @@ func toEdit(w http.ResponseWriter, req lineItemRequest) (store.LineItemEdit, boo
 		return e, false
 	case utf8.RuneCountInString(e.Unit) > maxUnitChars:
 		writeError(w, http.StatusBadRequest, "The unit is too long.")
+		return e, false
+	case utf8.RuneCountInString(e.POReference) > maxReferenceChars:
+		writeError(w, http.StatusBadRequest, "The purchase order number is too long.")
 		return e, false
 	}
 	cells := []struct {

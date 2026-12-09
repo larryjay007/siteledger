@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"siteledger/internal/extract"
 	"siteledger/internal/llm"
 	"siteledger/internal/store"
 )
@@ -219,5 +220,17 @@ func TestRunWorksThroughTheQueueAndStopsWhenCancelled(t *testing.T) {
 	}
 	if len(st.saved) != 3 {
 		t.Errorf("saved %d documents, want 3", len(st.saved))
+	}
+}
+
+// A row's own purchase order number, accepted by the extractor, must reach what is stored.
+func TestARowsPurchaseOrderIsPassedToTheStore(t *testing.T) {
+	r := extract.Result{Items: []extract.Item{
+		{Description: "Cement", POReference: "PO-101", Quantity: "100.0000"},
+		{Description: "Sand", Quantity: "5.0000"},
+	}}
+	n := toNewExtraction(r, "gemini", "m")
+	if len(n.Items) != 2 || n.Items[0].POReference != "PO-101" || n.Items[1].POReference != "" {
+		t.Errorf("items = %+v", n.Items)
 	}
 }

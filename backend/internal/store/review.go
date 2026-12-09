@@ -83,6 +83,7 @@ func (s *Store) ClearField(ctx context.Context, projectID, documentID, name stri
 // already checked by the caller, or "" for none; the Raw values are what was typed.
 type LineItemEdit struct {
 	Description, Specification, Unit string
+	POReference                      string
 	Quantity, UnitPrice, Total       string
 	RawQuantity, RawUnitPrice        string
 	RawTotal                         string
@@ -96,12 +97,12 @@ func (s *Store) UpdateLineItem(ctx context.Context, projectID, documentID, itemI
 			UPDATE line_items SET
 				description = $3, specification = $4, unit = $5,
 				quantity = $6::numeric, unit_price = $7::numeric, total = $8::numeric,
-				raw_quantity = $9, raw_unit_price = $10, raw_total = $11,
+				raw_quantity = $9, raw_unit_price = $10, raw_total = $11, po_reference = $12,
 				source = CASE WHEN original IS NULL THEN 'manual' ELSE 'user_corrected' END,
 				verified = false, updated_at = now()
 			WHERE document_id = $1::uuid AND id = $2::uuid`,
 			documentID, itemID, e.Description, e.Specification, e.Unit,
-			nullIf(e.Quantity), nullIf(e.UnitPrice), nullIf(e.Total), e.RawQuantity, e.RawUnitPrice, e.RawTotal)
+			nullIf(e.Quantity), nullIf(e.UnitPrice), nullIf(e.Total), e.RawQuantity, e.RawUnitPrice, e.RawTotal, e.POReference)
 		if isInvalidText(err) {
 			return ErrNotFound
 		}
@@ -120,12 +121,12 @@ func (s *Store) AddLineItem(ctx context.Context, projectID, documentID string, e
 	return s.inTx(ctx, projectID, documentID, true, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			INSERT INTO line_items (document_id, line_number, description, specification, unit, quantity, unit_price, total,
-				raw_quantity, raw_unit_price, raw_total, source)
+				raw_quantity, raw_unit_price, raw_total, source, po_reference)
 			VALUES ($1::uuid,
 				(SELECT COALESCE(MAX(line_number), 0) + 1 FROM line_items WHERE document_id = $1::uuid),
-				$2, $3, $4, $5::numeric, $6::numeric, $7::numeric, $8, $9, $10, 'manual')`,
+				$2, $3, $4, $5::numeric, $6::numeric, $7::numeric, $8, $9, $10, 'manual', $11)`,
 			documentID, e.Description, e.Specification, e.Unit,
-			nullIf(e.Quantity), nullIf(e.UnitPrice), nullIf(e.Total), e.RawQuantity, e.RawUnitPrice, e.RawTotal)
+			nullIf(e.Quantity), nullIf(e.UnitPrice), nullIf(e.Total), e.RawQuantity, e.RawUnitPrice, e.RawTotal, e.POReference)
 		if err != nil {
 			return fmt.Errorf("adding the row: %w", err)
 		}

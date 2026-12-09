@@ -1123,3 +1123,55 @@ func TestAnAmountMismatchKeepsAPersonsDecisionAcrossReconciliations(t *testing.T
 		t.Errorf("the person's four notes should all still be in the history, found %d", notes)
 	}
 }
+
+// The purchase order a row itself names is stored with the row, survives a person's edit of it,
+// and the model's reading stays in original.
+func TestARowKeepsItsOwnPurchaseOrder(t *testing.T) {
+	pool := testPool(t)
+	s := New(pool)
+	ctx := context.Background()
+	p, _ := s.CreateProject(ctx, "P", "")
+	d, _ := s.AddDocument(ctx, newDoc(p.ID, "d0d0111111111111.pdf", strings.Repeat("d", 64)))
+	n := sampleExtraction()
+	n.Items[0].POReference = "PO-101"
+	if _, err := s.SaveExtraction(ctx, d.ID, n); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ := s.GetExtraction(ctx, p.ID, d.ID)
+	if ex.Items[0].POReference != "PO-101" || ex.Items[1].POReference != "" {
+		t.Fatalf("read back = %q / %q, want PO-101 / empty", ex.Items[0].POReference, ex.Items[1].POReference)
+	}
+
+	// A person re-allocates the row: the new value is stored, the model's stays in original.
+	e := LineItemEdit{Description: ex.Items[0].Description, Unit: "lengths", POReference: "PO-102", Quantity: "100.0000", RawQuantity: "100"}
+	if err := s.UpdateLineItem(ctx, p.ID, d.ID, ex.Items[0].ID, e); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ = s.GetExtraction(ctx, p.ID, d.ID)
+	row := ex.Items[0]
+	if row.POReference != "PO-102" || row.Source != "user_corrected" {
+		t.Errorf("corrected row = %+v", row)
+	}
+	var original map[string]any
+	_ = json.Unmarshal(row.Original, &original)
+	if original["poReference"] != "PO-101" {
+		t.Errorf("the model's reading of the row's order number was lost: %s", row.Original)
+	}
+
+	// A row typed in by hand can carry one too, and clearing it empties it.
+	if err := s.AddLineItem(ctx, p.ID, d.ID, LineItemEdit{Description: "Cement", POReference: "PO-103", Quantity: "1.0000", RawQuantity: "1"}); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ = s.GetExtraction(ctx, p.ID, d.ID)
+	if ex.Items[2].POReference != "PO-103" {
+		t.Errorf("a typed-in row lost its order number: %+v", ex.Items[2])
+	}
+	e.POReference = ""
+	if err := s.UpdateLineItem(ctx, p.ID, d.ID, ex.Items[0].ID, e); err != nil {
+		t.Fatal(err)
+	}
+	ex, _ = s.GetExtraction(ctx, p.ID, d.ID)
+	if ex.Items[0].POReference != "" {
+		t.Errorf("clearing the order number did not stick: %q", ex.Items[0].POReference)
+	}
+}

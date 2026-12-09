@@ -89,6 +89,8 @@ export interface LineItem {
   description: string
   specification: string
   unit: string
+  /** The purchase order this row itself names; empty when it names none. */
+  poReference: string
   /** Exact decimals as text ("92.0000"), or null when the document does not show them. */
   quantity: string | null
   unitPrice: string | null
@@ -130,6 +132,7 @@ export interface LineItemInput {
   description: string
   specification: string
   unit: string
+  poReference: string
   quantity: string
   unitPrice: string
   total: string
