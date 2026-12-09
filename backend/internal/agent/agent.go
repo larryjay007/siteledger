@@ -13,7 +13,7 @@ import (
 
 // PromptVersion changes whenever the instructions below change, so a stored investigation says which
 // instructions it ran under.
-const PromptVersion = "inv1"
+const PromptVersion = "inv2"
 
 // Config bounds one investigation.
 type Config struct {

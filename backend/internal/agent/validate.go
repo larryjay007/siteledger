@@ -66,7 +66,7 @@ func checkText(text string, l *Ledger, allowQuotes bool) (out string, used []str
 			continue
 		}
 		used = append(used, id)
-		sb.WriteString(f.Value)
+		sb.WriteString(display(f))
 		if f.Unit != "" {
 			sb.WriteString(" " + f.Unit)
 			// The program writes the unit after the value, so a model that also writes it ("{F5} lengths")
@@ -245,4 +245,30 @@ func repeatedUnit(rest, unit string) int {
 		}
 	}
 	return len(rest) - len(trimmed) + len(unit)
+}
+
+var groupable = regexp.MustCompile(`^(-?)(\d{4,})(\.\d+)?$`)
+
+// display is a fact's value as the page writes it: a quantity or an amount gets thousands separators, so the
+// report reads "76,000" as the rest of the page does. Only figures are changed, never a reference such as an
+// order number made of digits, and the stored value stays exact.
+func display(f Fact) string {
+	switch f.Kind {
+	case "figure", "difference", "total", "outstanding", "amount_at_stake":
+	default:
+		return f.Value
+	}
+	m := groupable.FindStringSubmatch(f.Value)
+	if m == nil {
+		return f.Value
+	}
+	digits := m[2]
+	var out []byte
+	for i := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			out = append(out, ',')
+		}
+		out = append(out, digits[i])
+	}
+	return m[1] + string(out) + m[3]
 }

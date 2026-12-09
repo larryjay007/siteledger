@@ -238,7 +238,7 @@ func TestAnInvestigationRunsEndToEndOnTheRealDatabase(t *testing.T) {
 	if !strings.Contains(rep.Summary, "difference of 8 lengths") || rep.Exposure == nil || rep.Exposure.Amount != "76000" {
 		t.Errorf("summary %q exposure %+v", rep.Summary, rep.Exposure)
 	}
-	if rep.Claims[0].Text != "The difference is 8 lengths, worth 76000 at the invoice price." {
+	if rep.Claims[0].Text != "The difference is 8 lengths, worth 76,000 at the invoice price." {
 		t.Errorf("claim = %q", rep.Claims[0].Text)
 	}
 	q := rep.Claims[1].Sources[0]

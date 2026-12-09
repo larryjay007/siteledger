@@ -365,3 +365,29 @@ func TestAUnitTheModelRepeatsIsNotWrittenTwice(t *testing.T) {
 		}
 	}
 }
+
+func TestFiguresAreWrittenWithThousandsSeparatorsButReferencesAreNot(t *testing.T) {
+	for _, c := range []struct {
+		f    Fact
+		want string
+	}{
+		{Fact{Kind: "amount_at_stake", Value: "76000"}, "76,000"},
+		{Fact{Kind: "figure", Value: "1234567.50"}, "1,234,567.50"},
+		{Fact{Kind: "total", Value: "-12000"}, "-12,000"},
+		{Fact{Kind: "difference", Value: "8"}, "8"},
+		{Fact{Kind: "difference", Value: "999"}, "999"},
+		{Fact{Kind: "difference", Value: "1000"}, "1,000"},
+		{Fact{Kind: "field", Value: "20260143"}, "20260143"},
+		{Fact{Kind: "figure", Value: "PO/0143"}, "PO/0143"},
+		{Fact{Kind: "figure", Value: "0.3"}, "0.3"},
+	} {
+		if got := display(c.f); got != c.want {
+			t.Errorf("%s %q shown as %q, want %q", c.f.Kind, c.f.Value, got, c.want)
+		}
+	}
+	e, l := seen(t, ToolGetFinding)
+	c, why := checkClaim(e, RawClaim{Classification: ClaimQuestion, Text: "It comes to {" + idOf(t, l, "amount_at_stake", "", "") + "}."})
+	if why != "" || c.Text != "It comes to 76,000." {
+		t.Errorf("claim = %q, %s", c.Text, why)
+	}
+}
