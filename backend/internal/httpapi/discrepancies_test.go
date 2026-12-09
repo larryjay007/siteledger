@@ -345,3 +345,39 @@ func TestDashboardHandler(t *testing.T) {
 		t.Errorf("dashboard = %+v", v)
 	}
 }
+
+// The dashboard's money figure adds up only the OPEN findings that carry an amount, exactly, and says how
+// many open findings it leaves out. Decided findings and findings no longer produced never count.
+func TestDashboardAddsUpOnlyTheOpenAmountsAndSaysWhatItLeavesOut(t *testing.T) {
+	finding := func(fp, amount string) findingView {
+		f := findingView{Fingerprint: fp}
+		if amount != "" {
+			f.AtStake = &atStakeView{Amount: amount}
+		}
+		return f
+	}
+	rec := reconciliationView{Purchases: []purchaseReconciliation{
+		{Findings: []findingView{finding("a", "76000"), finding("b", "0.1"), finding("c", "999"), finding("d", ""), finding("e", "5000")}},
+		{Findings: []findingView{finding("f", "0.2")}},
+	}}
+	mk := func(fp, status string, active bool) store.Discrepancy {
+		return store.Discrepancy{Fingerprint: fp, Status: status, Priority: "high", Active: active}
+	}
+	recorded := []store.Discrepancy{
+		mk("a", "needs_review", true),
+		mk("b", "under_investigation", true),
+		mk("f", "needs_review", true),
+		mk("c", "resolved", true),      // decided: not open
+		mk("d", "needs_review", true),  // open but no amount
+		mk("e", "needs_review", false), // no longer found
+	}
+	oa := buildDashboard(nil, rec, recorded, nil).Discrepancies.OpenAmount
+	// 76000 + 0.1 + 0.2, exactly: a float would give 76000.30000000000291.
+	if oa.Total == nil || *oa.Total != "76000.3" || oa.Priced != 3 || oa.Unpriced != 1 {
+		t.Errorf("open amount = %+v (total %v), want 76000.3 over 3 findings with 1 left out", oa, oa.Total)
+	}
+	none := buildDashboard(nil, reconciliationView{}, []store.Discrepancy{mk("d", "needs_review", true)}, nil).Discrepancies.OpenAmount
+	if none.Total != nil || none.Priced != 0 || none.Unpriced != 1 {
+		t.Errorf("with nothing priced the total must be absent, not 0: %+v", none)
+	}
+}

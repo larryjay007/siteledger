@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"net/http"
 	"time"
 
+	"siteledger/internal/reconcile"
 	"siteledger/internal/store"
 )
 
@@ -323,10 +325,22 @@ type dashboardView struct {
 		OpenByRank priorityCounts `json:"openByPriority"`
 		// NoLongerFound were flagged before; the current documents no longer produce them.
 		NoLongerFound int `json:"noLongerFound"`
+		// OpenAmount is what the open findings that can be priced come to in money.
+		OpenAmount openAmountView `json:"openAmount"`
 	} `json:"discrepancies"`
 	// Outstanding counts items still to be delivered.
 	Outstanding int               `json:"outstanding"`
 	Recent      []recentEventView `json:"recent"`
+}
+
+// openAmountView adds up what the open quantity findings come to at their invoices' own printed unit prices.
+// Total is exact, and null when no open finding can be priced. Priced and Unpriced say how many open
+// findings it covers and how many it does not, so the figure is never read as the whole picture. It
+// adds no tax, and is in whatever currency the invoices print (the documents carry no currency code).
+type openAmountView struct {
+	Total    *string `json:"total"`
+	Priced   int     `json:"priced"`
+	Unpriced int     `json:"unpriced"`
 }
 
 func buildDashboard(docs []store.Document, rec reconciliationView, recorded []store.Discrepancy, recent []store.RecentEvent) dashboardView {
@@ -349,6 +363,15 @@ func buildDashboard(docs []store.Document, rec reconciliationView, recorded []st
 		}
 		v.Outstanding += len(p.Outstanding)
 	}
+	priced := map[string]*atStakeView{}
+	for _, p := range rec.Purchases {
+		for _, f := range p.Findings {
+			if f.AtStake != nil {
+				priced[f.Fingerprint] = f.AtStake
+			}
+		}
+	}
+	sum := new(big.Rat)
 	for _, d := range recorded {
 		if !d.Active {
 			v.Discrepancies.NoLongerFound++
@@ -369,6 +392,16 @@ func buildDashboard(docs []store.Document, rec reconciliationView, recorded []st
 		}
 		if d.Status == store.StatusNeedsReview || d.Status == store.StatusUnderInvestigation {
 			v.Discrepancies.Open++
+			if a := priced[d.Fingerprint]; a != nil {
+				if x, ok := new(big.Rat).SetString(a.Amount); ok {
+					sum.Add(sum, x)
+					v.Discrepancies.OpenAmount.Priced++
+				} else {
+					v.Discrepancies.OpenAmount.Unpriced++
+				}
+			} else {
+				v.Discrepancies.OpenAmount.Unpriced++
+			}
 			switch d.Priority {
 			case "high":
 				v.Discrepancies.OpenByRank.High++
@@ -378,6 +411,10 @@ func buildDashboard(docs []store.Document, rec reconciliationView, recorded []st
 				v.Discrepancies.OpenByRank.Low++
 			}
 		}
+	}
+	if v.Discrepancies.OpenAmount.Priced > 0 {
+		t := reconcile.Q(sum)
+		v.Discrepancies.OpenAmount.Total = &t
 	}
 	v.Recent = []recentEventView{}
 	for _, e := range recent {

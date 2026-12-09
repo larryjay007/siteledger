@@ -1,6 +1,6 @@
 import { getDashboard } from '../api/client'
 import { eventNote, eventText } from '../lib/discrepancyLabels'
-import { formatDateTime } from '../lib/format'
+import { formatAmount, formatDateTime } from '../lib/format'
 import { useLoad } from '../lib/useLoad'
 import type { Dashboard } from '../types/api'
 import { AnimatedNumber } from './AnimatedNumber'
@@ -50,6 +50,16 @@ function Counts({ d }: { d: Dashboard }) {
           emphasis={d.discrepancies.open > 0}
           hint={d.discrepancies.open === 0 ? 'Nothing open' : `${p.high} high, ${p.medium} medium, ${p.low} low`}
         />
+        {d.discrepancies.openAmount.total !== null && (
+          <Tile
+            label="Open amount"
+            plain
+            value={formatAmount(d.discrepancies.openAmount.total)}
+            hint={`Billed, not recorded as received: ${d.discrepancies.openAmount.priced} ${d.discrepancies.openAmount.priced === 1 ? 'finding' : 'findings'} at the invoices' own prices, before tax${
+              d.discrepancies.openAmount.unpriced > 0 ? `. ${d.discrepancies.openAmount.unpriced} other open ${d.discrepancies.openAmount.unpriced === 1 ? 'finding has' : 'findings have'} no amount.` : ''
+            }`}
+          />
+        )}
         <Tile label="Still to be delivered" value={String(d.outstanding)} hint="Balances with a delivery still due" />
         <Tile label="Decided" value={String(decided)} hint="Explained, resolved or unable to determine" />
       </div>
@@ -92,11 +102,15 @@ function nextStep(d: Dashboard): string {
   return 'Everything confirmed has been compared and nothing needs your attention.'
 }
 
-function Tile(props: { label: string; value: string; hint: string; emphasis?: boolean }) {
+/**
+ * A figure tile. Counts of things count up; a money amount is shown as it is (plain), because counting up
+ * each run of digits would turn "76,000.00" into "76,0.0".
+ */
+function Tile(props: { label: string; value: string; hint: string; emphasis?: boolean; plain?: boolean }) {
   return (
     <div className={`tile${props.emphasis === true ? ' tile--attention' : ''}`}>
       <p className="tile__value">
-        <AnimatedNumber text={props.value} />
+        {props.plain === true ? props.value : <AnimatedNumber text={props.value} />}
       </p>
       <p className="tile__label">{props.label}</p>
       <p className="tile__hint">{props.hint}</p>

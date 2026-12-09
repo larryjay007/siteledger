@@ -312,6 +312,8 @@ export interface Dashboard {
     openByPriority: { high: number; medium: number; low: number }
     /** Flagged before, but the current documents no longer produce them. */
     noLongerFound: number
+    /** What the open findings that carry an amount come to; total is null when none can be priced. */
+    openAmount: { total: string | null; priced: number; unpriced: number }
   }
   outstanding: number
   recent: RecentEvent[]
