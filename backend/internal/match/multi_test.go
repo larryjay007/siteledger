@@ -260,3 +260,31 @@ func TestMatchDoesNotChangeTheCallersDocuments(t *testing.T) {
 		t.Errorf("the caller's document was changed: PORef = %q", docs[1].PORef)
 	}
 }
+
+func TestOneLabelledRowAndNoHeaderOrderIsHeldNotAdopted(t *testing.T) {
+	// No order in the header, one row naming PO-101, one row naming nothing. The blank row may be for
+	// another order, so the invoice must not be taken as wholly PO-101's.
+	r := Match([]Doc{order("po101", "PO-101", 100), order("po102", "PO-102", 50),
+		invoice("", cement(100, "PO-101"), cement(50, ""))})
+	m := multiOf(r, "inv")
+	if m == nil {
+		t.Fatalf("the invoice was taken as wholly one order's: %+v", r.Transactions)
+	}
+	if tx := groupOf(r, "inv"); tx != nil {
+		t.Errorf("the invoice was placed whole in %s", tx.Label)
+	}
+	if len(m.Parts) != 1 || m.Parts[0].TransactionKey != "po:PO101" {
+		t.Fatalf("parts = %+v", m.Parts)
+	}
+	l := m.Parts[0].Link
+	joined := strings.Join(l.Conflicts, " ")
+	if !l.MultiOrder || l.Rows != nil || !strings.Contains(joined, "only some of its rows name a purchase order (PO-101)") || !strings.Contains(joined, "does not say") {
+		t.Errorf("link = %+v", l)
+	}
+	// Once the blank row says which order it is for, it is split.
+	r = Match([]Doc{order("po101", "PO-101", 100), order("po102", "PO-102", 50),
+		invoice("", cement(100, "PO-101"), cement(50, "PO-102"))})
+	if m := multiOf(r, "inv"); m == nil || len(m.Parts) != 2 || m.Parts[0].Link.MultiOrder {
+		t.Errorf("after the row is assigned: %+v", m)
+	}
+}

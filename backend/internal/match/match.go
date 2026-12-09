@@ -160,8 +160,12 @@ func Match(docs []Doc) Result {
 		switch {
 		case len(o.all) >= 2:
 			multi[i] = o
+		case len(o.header) == 0 && len(o.all) == 1 && o.unlabelled > 0:
+			// One row names an order and another names none, with no header order to say what the others
+			// belong to. The unlabelled rows might be for another order: do not assume they are not.
+			multi[i] = o
 		case len(o.header) == 0 && len(o.all) == 1:
-			docs[i].PORef = o.all[0] // every row that names an order names this one: it is the document's order
+			docs[i].PORef = o.all[0] // every row names this one order: it is the document's order
 		}
 	}
 
@@ -737,6 +741,8 @@ type orderRefs struct {
 	header []string // the header's orders, as printed
 	rows   []string // for each row, the order it names as printed, or ""
 	all    []string // every distinct order, as printed, header first, in the order first seen
+	// unlabelled counts the rows that name no order of their own.
+	unlabelled int
 }
 
 func ordersOf(d Doc) orderRefs {
@@ -754,6 +760,9 @@ func ordersOf(d Doc) orderRefs {
 	for i, it := range d.Items {
 		o.rows[i] = strings.TrimSpace(it.PORef)
 		add(o.rows[i])
+		if o.rows[i] == "" {
+			o.unlabelled++
+		}
 	}
 	return o
 }
@@ -822,9 +831,14 @@ func routeMulti(d Doc, o orderRefs, txs []Transaction, view func(int) (map[strin
 			named = append(named, n)
 		}
 	}
+	lead := "it names several purchase orders (" + strings.Join(o.all, ", ") + ")"
+	if len(o.all) == 1 {
+		lead = "only some of its rows name a purchase order (" + o.all[0] + ")"
+	}
 	for _, n := range named {
-		l := Link{DocID: d.ID, Strength: Conflicting, Explicit: true, MultiOrder: true, Conflicts: problems}
-		l.Reasons = append([]string{"Names several purchase orders (" + strings.Join(o.all, ", ") + ")"}, problems...)
+		l := Link{DocID: d.ID, Strength: Conflicting, Explicit: true, MultiOrder: true,
+			Conflicts: []string{lead + ", and " + strings.Join(problems, "; ")}}
+		l.Reasons = append([]string{strings.ToUpper(lead[:1]) + lead[1:]}, problems...)
 		m.Parts = append(m.Parts, Part{TransactionKey: txs[n].Key, Link: l})
 	}
 	return m

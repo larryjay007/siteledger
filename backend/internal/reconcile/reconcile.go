@@ -250,7 +250,7 @@ func heldQuestion(d Doc) string {
 		name += " (" + d.Filename + ")"
 	}
 	if d.MultiOrder {
-		return fmt.Sprintf("%s is not counted in this purchase. It names several purchase orders, and %s. Open it on the review page, give each row its purchase order in \"Purchase order of this row\", and confirm it again. Until then none of its figures are counted in any purchase.",
+		return fmt.Sprintf("%s is not counted in this purchase because %s. Open it on the review page, give each row its purchase order in \"Purchase order of this row\", and confirm it again. Until then none of its figures are counted in any purchase.",
 			capitalised(name), d.Excluded)
 	}
 	return fmt.Sprintf("%s is not counted in this purchase: it is tied to it by a number printed on it, but something on it does not agree with the rest (%s). Its figures are left out until a person checks it. If a value was misread, correct it on the review page and confirm the document again; if it really belongs to another purchase, it stays out of this one.",

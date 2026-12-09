@@ -300,3 +300,25 @@ func TestAnInvoiceWhoseOrdersAreNotInTheProjectIsListedAsUnmatched(t *testing.T)
 		t.Errorf("the person is not told why: %q", n)
 	}
 }
+
+func TestOneLabelledRowWithNoHeaderOrderDoesNotPutTheWholeInvoiceOnThatOrder(t *testing.T) {
+	// Found on the live site: the person cleared one row's order, and the whole invoice (150) was counted on
+	// the other row's order.
+	f := twoOrders("50")
+	f.add("inv", "invoice", "verified", map[string]string{"reference": "INV-9", "document_date": "2026-12-10"},
+		bags("Portland cement 50kg", "100", "PO-101"), bags("Portland cement 50kg", "50", ""))
+	v := f.reconcile()
+	p := purchaseOf(t, v, "PO-101")
+	if got := invoicedOf(p); got != nil {
+		t.Errorf("PO-101 counted %s of an invoice with an unassigned row", *got)
+	}
+	if p.Complete || len(p.Questions) != 1 || !strings.Contains(p.Questions[0], "only some of its rows name a purchase order (PO-101)") ||
+		!strings.Contains(p.Questions[0], "does not say which") {
+		t.Errorf("PO-101: complete %v questions %v", p.Complete, p.Questions)
+	}
+	for _, k := range kindsOf(p) {
+		if k == "quantity_mismatch" || k == "price_mismatch" || k == "amount_mismatch" {
+			t.Errorf("a held invoice produced %s", k)
+		}
+	}
+}
