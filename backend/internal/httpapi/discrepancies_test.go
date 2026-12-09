@@ -381,3 +381,35 @@ func TestDashboardAddsUpOnlyTheOpenAmountsAndSaysWhatItLeavesOut(t *testing.T) {
 		t.Errorf("with nothing priced the total must be absent, not 0: %+v", none)
 	}
 }
+
+// The page jumps to one open finding: the most important, and of equal importance the first in order.
+func TestDashboardNamesTheFirstOpenFindingToLookAt(t *testing.T) {
+	rec := reconciliationView{Purchases: []purchaseReconciliation{
+		{Findings: []findingView{{Fingerprint: "low-1"}, {Fingerprint: "med-1"}}},
+		{Findings: []findingView{{Fingerprint: "high-done"}, {Fingerprint: "high-1"}, {Fingerprint: "high-2"}, {Fingerprint: "high-gone"}}},
+	}}
+	mk := func(id, fp, priority, status string, active bool) store.Discrepancy {
+		return store.Discrepancy{ID: id, Fingerprint: fp, Priority: priority, Status: status, Active: active}
+	}
+	recorded := []store.Discrepancy{
+		mk("id-low", "low-1", "low", "needs_review", true),
+		mk("id-med", "med-1", "medium", "needs_review", true),
+		mk("id-done", "high-done", "high", "resolved", true),      // decided: not to look at
+		mk("id-gone", "high-gone", "high", "needs_review", false), // no longer found
+		mk("id-h2", "high-2", "high", "under_investigation", true),
+		mk("id-h1", "high-1", "high", "needs_review", true),
+	}
+	if got := buildDashboard(nil, rec, recorded, nil).Discrepancies.FirstOpenID; got != "id-h1" {
+		t.Errorf("first open = %q, want the first high one in order (id-h1)", got)
+	}
+	// With the high ones decided, the medium comes first.
+	recorded[4].Status, recorded[5].Status = "resolved", "explained"
+	if got := buildDashboard(nil, rec, recorded, nil).Discrepancies.FirstOpenID; got != "id-med" {
+		t.Errorf("first open = %q, want id-med", got)
+	}
+	// Nothing open: empty, never a stale id.
+	recorded[0].Status, recorded[1].Status = "resolved", "resolved"
+	if got := buildDashboard(nil, rec, recorded, nil).Discrepancies.FirstOpenID; got != "" {
+		t.Errorf("first open = %q, want none", got)
+	}
+}

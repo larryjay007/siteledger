@@ -4,6 +4,7 @@ import { getReconciliation } from '../api/client'
 import { STATUS_LABELS } from '../lib/discrepancyLabels'
 import { documentTypeLabel } from '../lib/documentLabels'
 import { formatAmount, formatDay } from '../lib/format'
+import { findingAnchor } from '../lib/jump'
 import { useLoad } from '../lib/useLoad'
 import type { DiscrepancyStatus, DocumentType, Evidence, Finding, PurchaseReconciliation, ReconciliationRow } from '../types/api'
 import { FindingDecision } from './FindingDecision'
@@ -218,7 +219,11 @@ function FindingCard({ projectId, f, onStatusChanged }: { projectId: string; f: 
   const status = saved ?? (f.status === '' ? null : f.status)
   const decided = status !== null && status !== 'needs_review' && status !== 'under_investigation'
   return (
-    <div className={`finding finding--${f.priority}${decided ? ' finding--decided' : ''}`}>
+    <div
+      id={f.discrepancyId !== '' ? findingAnchor(f.discrepancyId) : undefined}
+      tabIndex={-1}
+      className={`finding finding--${f.priority}${decided ? ' finding--decided' : ''}`}
+    >
       <p className="finding__head">
         <span className="match-tag">{PRIORITY_TEXT[f.priority]}</span>
         {status !== null && <span className={`match-tag match-tag--status-${status}`}>{STATUS_LABELS[status]}</span>} {f.summary}

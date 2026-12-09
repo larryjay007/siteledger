@@ -314,6 +314,8 @@ export interface Dashboard {
     noLongerFound: number
     /** What the open findings that carry an amount come to; total is null when none can be priced. */
     openAmount: { total: string | null; priced: number; unpriced: number }
+    /** The record id of the open finding to look at first; empty when nothing is open. */
+    firstOpenId: string
   }
   outstanding: number
   recent: RecentEvent[]

@@ -1,6 +1,8 @@
 import { getDashboard } from '../api/client'
 import { eventNote, eventText } from '../lib/discrepancyLabels'
 import { formatAmount, formatDateTime } from '../lib/format'
+import { findingAnchor, jumpTo } from '../lib/jump'
+import { useReadOnly } from '../lib/readOnly'
 import { useLoad } from '../lib/useLoad'
 import type { Dashboard } from '../types/api'
 import { AnimatedNumber } from './AnimatedNumber'
@@ -30,12 +32,24 @@ export function DashboardSection({ projectId, version }: Props) {
 }
 
 function Counts({ d }: { d: Dashboard }) {
+  const readOnly = useReadOnly()
+  const step = nextStep(d, readOnly)
+  const first = d.discrepancies.firstOpenId
+  const anchor = first !== '' ? findingAnchor(first) : ''
   const decided = d.discrepancies.byStatus.explained + d.discrepancies.byStatus.resolved + d.discrepancies.byStatus.unable_to_determine
   const p = d.discrepancies.openByPriority
   return (
     <>
       <p className="nextstep">
-        <strong>Next:</strong> {nextStep(d)}
+        <strong>Next:</strong> {step.text}
+        {step.opensFindings && anchor !== '' && (
+          <>
+            {' '}
+            <a href={`#${anchor}`} onClick={(e) => jumpTo(anchor, e)}>
+              Go to the first one
+            </a>
+          </>
+        )}
       </p>
       <div className="tiles">
         <Tile
@@ -46,6 +60,7 @@ function Counts({ d }: { d: Dashboard }) {
         <Tile label="Purchases complete" value={`${d.purchases.complete} of ${d.purchases.total}`} hint="Every document confirmed" />
         <Tile
           label="Needs your attention"
+          href={anchor !== '' ? anchor : undefined}
           value={String(d.discrepancies.open)}
           emphasis={d.discrepancies.open > 0}
           hint={d.discrepancies.open === 0 ? 'Nothing open' : `${p.high} high, ${p.medium} medium, ${p.low} low`}
@@ -87,33 +102,47 @@ function Counts({ d }: { d: Dashboard }) {
 }
 
 /** What the person should do now, in one sentence, worked out from the counts. */
-function nextStep(d: Dashboard): string {
+function nextStep(d: Dashboard, readOnly: boolean): { text: string; opensFindings: boolean } {
+  const text = (t: string) => ({ text: t, opensFindings: false })
   const reading = d.documents.total - d.documents.confirmed - d.documents.waiting - d.documents.failed
   if (d.documents.failed > 0) {
-    return `${d.documents.failed} ${d.documents.failed === 1 ? 'document' : 'documents'} could not be read. Open ${d.documents.failed === 1 ? 'it' : 'each'} in the list below to see why and try again.`
+    return text(`${d.documents.failed} ${d.documents.failed === 1 ? 'document' : 'documents'} could not be read. Open ${d.documents.failed === 1 ? 'it' : 'each'} in the list below to see why and try again.`)
   }
-  if (reading > 0) return `${reading} ${reading === 1 ? 'document is' : 'documents are'} being read. This page updates by itself.`
+  if (reading > 0) return text(`${reading} ${reading === 1 ? 'document is' : 'documents are'} being read. This page updates by itself.`)
   if (d.documents.waiting > 0) {
-    return `${d.documents.waiting} ${d.documents.waiting === 1 ? 'document is' : 'documents are'} read and waiting for you. Check each against its page, then confirm.`
+    return text(`${d.documents.waiting} ${d.documents.waiting === 1 ? 'document is' : 'documents are'} read and waiting for you. Check each against its page, then confirm.`)
   }
   if (d.discrepancies.open > 0) {
-    return `${d.discrepancies.open} ${d.discrepancies.open === 1 ? 'finding needs' : 'findings need'} your attention. Open each to see where the numbers came from, then record what you decided.`
+    const what = `${d.discrepancies.open} ${d.discrepancies.open === 1 ? 'finding needs' : 'findings need'} your attention. Open each to see where the numbers came from`
+    return {
+      text: readOnly ? `${what}. This is the shared demo, so decisions are not recorded here: make your own copy to record one.` : `${what}, then record what you decided.`,
+      opensFindings: true,
+    }
   }
-  return 'Everything confirmed has been compared and nothing needs your attention.'
+  return text('Everything confirmed has been compared and nothing needs your attention.')
 }
 
 /**
  * A figure tile. Counts of things count up; a money amount is shown as it is (plain), because counting up
  * each run of digits would turn "76,000.00" into "76,0.0".
  */
-function Tile(props: { label: string; value: string; hint: string; emphasis?: boolean; plain?: boolean }) {
-  return (
-    <div className={`tile${props.emphasis === true ? ' tile--attention' : ''}`}>
+function Tile(props: { label: string; value: string; hint: string; emphasis?: boolean; plain?: boolean; href?: string }) {
+  const body = (
+    <>
       <p className="tile__value">
         {props.plain === true ? props.value : <AnimatedNumber text={props.value} />}
       </p>
       <p className="tile__label">{props.label}</p>
       <p className="tile__hint">{props.hint}</p>
-    </div>
+    </>
+  )
+  const className = `tile${props.emphasis === true ? ' tile--attention' : ''}`
+  // A tile with somewhere to go is one link around the whole tile, so it is easy to hit on a phone.
+  return props.href !== undefined ? (
+    <a className={`${className} tile--link`} href={`#${props.href}`} onClick={(e) => jumpTo(props.href as string, e)}>
+      {body}
+    </a>
+  ) : (
+    <div className={className}>{body}</div>
   )
 }

@@ -327,6 +327,9 @@ type dashboardView struct {
 		NoLongerFound int `json:"noLongerFound"`
 		// OpenAmount is what the open findings that can be priced come to in money.
 		OpenAmount openAmountView `json:"openAmount"`
+		// FirstOpenID is the record id of the open finding to look at first (the highest priority, and of
+		// those the earliest in the reconciliation's order); empty when nothing is open. The page links to it.
+		FirstOpenID string `json:"firstOpenId"`
 	} `json:"discrepancies"`
 	// Outstanding counts items still to be delivered.
 	Outstanding int               `json:"outstanding"`
@@ -372,6 +375,29 @@ func buildDashboard(docs []store.Document, rec reconciliationView, recorded []st
 		}
 	}
 	sum := new(big.Rat)
+	openRecord := map[string]store.Discrepancy{}
+	for _, d := range recorded {
+		if d.Active && (d.Status == store.StatusNeedsReview || d.Status == store.StatusUnderInvestigation) {
+			openRecord[d.Fingerprint] = d
+		}
+	}
+	rank := func(priority string) int {
+		switch priority {
+		case "high":
+			return 0
+		case "medium":
+			return 1
+		}
+		return 2
+	}
+	best := 3
+	for _, p := range rec.Purchases {
+		for _, f := range p.Findings {
+			if d, ok := openRecord[f.Fingerprint]; ok && rank(d.Priority) < best {
+				best, v.Discrepancies.FirstOpenID = rank(d.Priority), d.ID
+			}
+		}
+	}
 	for _, d := range recorded {
 		if !d.Active {
 			v.Discrepancies.NoLongerFound++
