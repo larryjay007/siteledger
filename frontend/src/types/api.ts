@@ -329,3 +329,90 @@ export interface Dashboard {
   outstanding: number
   recent: RecentEvent[]
 }
+
+// ---- the Investigator agent ----
+//
+// An investigation is AI output, checked by the program. It is never evidence and never changes a finding's
+// status: a person reads it and decides.
+
+export type InvestigationStatus = 'running' | 'completed' | 'stopped_early' | 'failed' | 'interrupted'
+
+export interface InvestigationStep {
+  index: number
+  /** "tool" is a tool the agent used; "note" is something about the run itself (a lost turn, a correction). */
+  kind: 'tool' | 'note'
+  tool?: string
+  args: { document_id?: string; page?: number; query?: string }
+  reason?: string
+  summary: string
+  error?: string
+  at: string
+}
+
+export type ClaimClass = 'established_fact' | 'unresolved_question' | 'evidence_gap' | 'suggested_action'
+
+/** Where a statement comes from, copied by the program from the record the agent was shown. */
+export interface ClaimSource {
+  factId: string
+  /** document, program, person or earlier_ai. */
+  origin: string
+  documentId?: string
+  filename?: string
+  docType?: string
+  page?: number
+  quote?: string
+  text?: string
+}
+
+export interface InvestigationClaim {
+  classification: ClaimClass
+  /** Every figure in it was put there by the program from a fact, never typed by the model. */
+  text: string
+  sources: ClaimSource[]
+}
+
+export interface InvestigationExposure {
+  factId: string
+  amount: string
+  text: string
+  documentId?: string
+  filename?: string
+  page?: number
+}
+
+export interface InvestigationRemoval {
+  classification: string
+  text: string
+  reason: string
+}
+
+export interface InvestigationReport {
+  summary: string
+  claims: InvestigationClaim[]
+  /** The program's own money figure for the finding; the agent did not work it out. */
+  exposure?: InvestigationExposure
+  examined: string[]
+  removed: InvestigationRemoval[]
+}
+
+export interface Investigation {
+  id: string
+  discrepancyId: string
+  status: InvestigationStatus
+  reason: string
+  model: string
+  promptVersion: string
+  callsUsed: number
+  steps: InvestigationStep[]
+  report: InvestigationReport | null
+  /** True when the confirmed data has changed since the agent looked. */
+  outOfDate: boolean
+  createdAt: string
+  finishedAt: string | null
+}
+
+export interface InvestigationList {
+  investigations: Investigation[]
+  /** True when this server has a model, so a person can start an investigation. */
+  canStart: boolean
+}

@@ -8,6 +8,7 @@ import { findingAnchor } from '../lib/jump'
 import { useLoad } from '../lib/useLoad'
 import type { DiscrepancyStatus, DocumentType, Evidence, Finding, PurchaseReconciliation, ReconciliationRow } from '../types/api'
 import { FindingDecision } from './FindingDecision'
+import { InvestigationPanel } from './InvestigationPanel'
 import { ErrorBox, Loading } from './LoadState'
 
 interface Props {
@@ -121,7 +122,13 @@ function PurchaseResult({ projectId, p, onStatusChanged }: { projectId: string; 
         <div className="purchases__block">
           <h4>For review</h4>
           {p.findings.map((f) => (
-            <FindingCard key={f.fingerprint} projectId={projectId} f={f} onStatusChanged={onStatusChanged} />
+            <FindingCard
+              key={f.fingerprint}
+              projectId={projectId}
+              f={f}
+              row={p.rows.find((r) => r.material === f.material)}
+              onStatusChanged={onStatusChanged}
+            />
           ))}
         </div>
       )}
@@ -246,7 +253,7 @@ function Qty({ label, value }: { label: string; value: string | null }) {
   )
 }
 
-function FindingCard({ projectId, f, onStatusChanged }: { projectId: string; f: Finding; onStatusChanged: () => void }) {
+function FindingCard({ projectId, f, row, onStatusChanged }: { projectId: string; f: Finding; row?: ReconciliationRow; onStatusChanged: () => void }) {
   // The status a person last saved here; until then, what the server reported.
   const [saved, setSaved] = useState<DiscrepancyStatus | null>(null)
   const status = saved ?? (f.status === '' ? null : f.status)
@@ -297,6 +304,7 @@ function FindingCard({ projectId, f, onStatusChanged }: { projectId: string; f: 
           </ul>
         </details>
       )}
+      <InvestigationPanel projectId={projectId} finding={f} row={row} />
       {f.discrepancyId !== '' && status !== null && (
         <FindingDecision
           projectId={projectId}

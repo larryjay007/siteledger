@@ -7,6 +7,8 @@ import type {
   DocumentType,
   Extraction,
   Health,
+  Investigation,
+  InvestigationList,
   LineItemInput,
   Matches,
   NewProject,
@@ -308,4 +310,23 @@ export function getPlayground(input: PlaygroundInput): Promise<PurchaseReconcili
     if (value !== '') params.set(key, value)
   }
   return request<PurchaseReconciliation>(`/api/playground/reconcile?${params.toString()}`)
+}
+
+function investigationsPath(projectId: string, discrepancyId: string): string {
+  return `/api/projects/${encodeURIComponent(projectId)}/discrepancies/${encodeURIComponent(discrepancyId)}/investigations`
+}
+
+/** The investigations of one finding, newest first, and whether this server can start one. */
+export function listInvestigations(projectId: string, discrepancyId: string): Promise<InvestigationList> {
+  return request<InvestigationList>(investigationsPath(projectId, discrepancyId))
+}
+
+/** Starts an investigation. It runs on the server; the answer is the new, still-running investigation. */
+export function startInvestigation(projectId: string, discrepancyId: string): Promise<Investigation> {
+  return sendJSON<Investigation>('POST', investigationsPath(projectId, discrepancyId))
+}
+
+/** One investigation, with the steps it has taken so far while it runs. */
+export function getInvestigation(projectId: string, investigationId: string): Promise<Investigation> {
+  return request<Investigation>(`/api/projects/${encodeURIComponent(projectId)}/investigations/${encodeURIComponent(investigationId)}`)
 }
