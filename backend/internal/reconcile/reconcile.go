@@ -199,14 +199,20 @@ func Reconcile(key, label string, docs []Doc) Result {
 			verified = append(verified, d)
 		}
 	}
-	has := map[string]bool{}
-	for _, d := range verified {
-		has[d.Type] = true
-	}
 
 	counted, heldCopies, dupFindings := dedupeInvoices(key, verified)
 	res.Findings = append(res.Findings, dupFindings...)
 	res.Excluded = append(res.Excluded, heldCopies...)
+	// A kind of document is "here" only if something of it is counted. Copies held out for disagreeing are
+	// there but not counted, so (like any other held-out document) they make the kind waiting, never
+	// "here" (an invoice with no receiving report) and never "missing" (no invoice yet).
+	has := map[string]bool{}
+	for _, d := range counted {
+		has[d.Type] = true
+	}
+	for _, h := range heldCopies {
+		waiting[h.Type] = true
+	}
 
 	clusters := align(counted, &res)
 	var latestSchedule time.Time

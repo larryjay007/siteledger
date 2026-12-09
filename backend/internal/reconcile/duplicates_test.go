@@ -367,3 +367,36 @@ func TestTheConflictFindingHasItsOwnFingerprint(t *testing.T) {
 		t.Errorf("both share the fingerprint %q", same.Fingerprint)
 	}
 }
+
+func TestHeldOutInvoicesAreNeitherPresentNorMissing(t *testing.T) {
+	// Two copies of one invoice number that disagree, and nothing else in the purchase. Neither copy is
+	// counted, so the purchase must not say "there is an invoice but no receiving report / purchase
+	// order": the conflict finding is the one thing to say about them.
+	a := copyOf("a", "INV-1", rebar(1, "100", "9500", "950000"))
+	b := copyOf("b", "INV-1", rebar(1, "100", "9900", "950000"))
+	r := run([]Doc{a, b})
+	if got := findingsOfKind(r, MissingDocument); len(got) != 0 {
+		t.Errorf("held-out invoices produced missing-document findings: %+v", got)
+	}
+	if len(findingsOfKind(r, PossibleDuplicate)) != 1 {
+		t.Errorf("the conflict finding is gone: %v", kinds(r))
+	}
+
+	// With a delivery note and receiving report, held-out invoices are not "no invoice yet" either:
+	// an invoice has arrived, it is just not counted.
+	r = run(purchaseWith(a, b))
+	if got := findingsOfKind(r, MissingDocument); len(got) != 0 {
+		t.Errorf("held-out invoices were reported as a missing invoice: %+v", got)
+	}
+
+	// Control: a single, counted invoice on its own still gets both findings, and none gets "no invoice".
+	r = run([]Doc{copyOf("c", "INV-2", rebar(1, "100", "9500", "950000"))})
+	if got := findingsOfKind(r, MissingDocument); len(got) != 2 {
+		t.Errorf("a lone invoice should still report a missing receiving report and purchase order: %+v", got)
+	}
+	// Control: the same purchase without any invoice still says the invoice has not arrived.
+	r = run(purchaseWith())
+	if got := findingsOfKind(r, MissingDocument); len(got) != 1 || !strings.Contains(got[0].Summary, "no invoice") {
+		t.Errorf("no invoice at all should still be reported: %+v", got)
+	}
+}
