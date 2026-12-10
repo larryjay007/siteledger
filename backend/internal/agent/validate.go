@@ -263,7 +263,7 @@ var groupable = regexp.MustCompile(`^(-?)(\d{4,})(\.\d+)?$`)
 // order number made of digits, and the stored value stays exact.
 func display(f Fact) string {
 	switch f.Kind {
-	case "figure", "difference", "total", "outstanding", "amount_at_stake":
+	case "figure", "difference", "total", "outstanding", "amount_at_stake", "row_quantity", "row_unit_price", "row_total":
 	default:
 		return f.Value
 	}
