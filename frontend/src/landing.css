@@ -58,14 +58,14 @@
   background: rgba(255, 255, 255, 0.08);
 }
 
-.landing-link--cta {
+.landing .landing-link--cta {
   color: #1b1300;
   background: var(--amber);
   font-weight: 700;
 }
 
-.landing-link--cta:hover,
-.landing-link--cta:focus-visible {
+.landing .landing-link--cta:hover,
+.landing .landing-link--cta:focus-visible {
   color: #1b1300;
   background: #ffcc66;
 }
@@ -165,7 +165,7 @@
   transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
 }
 
-.btn-glow {
+.landing .btn-glow {
   color: #1b1300;
   background: linear-gradient(120deg, #ffd98a, var(--amber));
   box-shadow: 0 0 0 0 rgba(242, 184, 75, 0.6), 0 8px 24px rgba(242, 184, 75, 0.25);
