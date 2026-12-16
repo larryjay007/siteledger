@@ -313,13 +313,15 @@ func TestParseDate(t *testing.T) {
 	good := map[string]string{
 		"07 Dec 2026": "2026-12-07", "7 December 2026": "2026-12-07", "2026-12-07": "2026-12-07",
 		"07/12/2026": "2026-12-07", "18 Dec 2026": "2026-12-18", "Dec 7, 2026": "2026-12-07",
+		// A handwritten receiving book usually has a two-digit year.
+		"16/12/26": "2026-12-16", "7/1/27": "2027-01-07", "16-12-26": "2026-12-16", "16.12.26": "2026-12-16",
 	}
 	for in, want := range good {
 		if got, ok := parseDate(in); !ok || got != want {
 			t.Errorf("parseDate(%q) = %q, %v; want %q", in, got, ok, want)
 		}
 	}
-	for _, in := range []string{"", "next Tuesday", "31/02/2026", "2026", "12/2026"} {
+	for _, in := range []string{"", "next Tuesday", "31/02/2026", "2026", "12/2026", "31/02/26", "16/12/2", "16/12/026"} {
 		if got, ok := parseDate(in); ok {
 			t.Errorf("parseDate(%q) = %q; it should be refused", in, got)
 		}

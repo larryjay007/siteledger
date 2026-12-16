@@ -74,6 +74,9 @@ var dateLayouts = []string{
 	"2006-01-02",
 	// Day first: this is how dates are written in Nigeria, and the documents are Nigerian.
 	"2/1/2006", "2-1-2006", "2.1.2006",
+	// A two-digit year, as a handwritten receiving book usually has it, is read as 20xx
+	// (Go reads 00-68 as 2000-2068).
+	"2/1/06", "2-1-06", "2.1.06",
 }
 
 // parseDate reads a printed date as year-month-day text ("2026-12-07"). Numeric dates are
