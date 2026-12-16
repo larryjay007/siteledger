@@ -183,3 +183,58 @@ func TestCancellationStopsRetrying(t *testing.T) {
 		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }
+
+func TestImagesAreSentBeforeTheText(t *testing.T) {
+	var gotBody struct {
+		Contents []struct {
+			Parts []map[string]any `json:"parts"`
+		} `json:"contents"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		json.Unmarshal(raw, &gotBody)
+		io.WriteString(w, okReply(`{"text":"x"}`))
+	}))
+	defer server.Close()
+
+	photo := []byte{0xFF, 0xD8, 0xFF, 0x01, 0x02}
+	_, err := newGemini(server).GenerateJSON(context.Background(), Request{
+		Prompt: "write out the page", Images: []Image{{MimeType: "image/jpeg", Data: photo}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gotBody.Contents) != 1 || len(gotBody.Contents[0].Parts) != 2 {
+		t.Fatalf("contents = %+v", gotBody.Contents)
+	}
+	inline, ok := gotBody.Contents[0].Parts[0]["inline_data"].(map[string]any)
+	if !ok {
+		t.Fatalf("the first part is not the picture: %v", gotBody.Contents[0].Parts[0])
+	}
+	if inline["mime_type"] != "image/jpeg" || inline["data"] != "/9j/AQI=" {
+		t.Errorf("inline_data = %v", inline)
+	}
+	if gotBody.Contents[0].Parts[1]["text"] != "write out the page" {
+		t.Errorf("the second part is not the prompt: %v", gotBody.Contents[0].Parts[1])
+	}
+}
+
+func TestATextOnlyRequestHasOnePart(t *testing.T) {
+	var gotBody struct {
+		Contents []struct {
+			Parts []map[string]any `json:"parts"`
+		} `json:"contents"`
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, _ := io.ReadAll(r.Body)
+		json.Unmarshal(raw, &gotBody)
+		io.WriteString(w, okReply(`{}`))
+	}))
+	defer server.Close()
+	if _, err := newGemini(server).GenerateJSON(context.Background(), Request{Prompt: "p"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(gotBody.Contents[0].Parts) != 1 || gotBody.Contents[0].Parts[0]["text"] != "p" {
+		t.Errorf("parts = %v", gotBody.Contents[0].Parts)
+	}
+}

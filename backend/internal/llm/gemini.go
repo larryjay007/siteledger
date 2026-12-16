@@ -3,6 +3,7 @@ package llm
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -69,9 +70,18 @@ func (g *Gemini) buildBody(req Request) ([]byte, error) {
 	if len(req.Schema) > 0 {
 		generationConfig["responseJsonSchema"] = req.Schema
 	}
+	// Pictures go first, then the words about them.
+	parts := make([]any, 0, len(req.Images)+1)
+	for _, img := range req.Images {
+		parts = append(parts, map[string]any{"inline_data": map[string]any{
+			"mime_type": img.MimeType,
+			"data":      base64.StdEncoding.EncodeToString(img.Data),
+		}})
+	}
+	parts = append(parts, map[string]any{"text": req.Prompt})
 	payload := map[string]any{
 		"contents": []any{
-			map[string]any{"role": "user", "parts": []any{map[string]any{"text": req.Prompt}}},
+			map[string]any{"role": "user", "parts": parts},
 		},
 		"generationConfig": generationConfig,
 	}
