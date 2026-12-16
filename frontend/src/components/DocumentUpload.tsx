@@ -4,6 +4,8 @@ import { errorText, uploadDocument } from '../api/client'
 import { formatFileSize } from '../lib/format'
 
 const MAX_BYTES = 20 * 1024 * 1024
+/** Photos travel to the reading model inside one request, so they have a lower limit. */
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024
 
 type UploadState =
   | { kind: 'waiting' }
@@ -96,19 +98,22 @@ export function DocumentUpload({ projectId, onUploaded }: Props) {
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
       >
-        <p className="dropzone__title">Drop PDF files here</p>
-        <p className="dropzone__hint">Purchase orders, delivery notes, receiving reports and invoices. Up to 20 MB each.</p>
+        <p className="dropzone__title">Drop PDFs or photos of pages here</p>
+        <p className="dropzone__hint">
+          Purchase orders, delivery notes, receiving reports and invoices. A handwritten page works as a photo (JPEG or
+          PNG): one page per photo, the whole page in the picture. PDFs up to 20 MB, photos up to 10 MB.
+        </p>
         <button type="button" className="button button--primary" disabled={busy} onClick={() => input.current?.click()}>
           {busy ? 'Uploading…' : 'Choose files'}
         </button>
         <input
           ref={input}
           type="file"
-          accept="application/pdf,.pdf"
+          accept="application/pdf,.pdf,image/jpeg,image/png,.jpg,.jpeg,.png"
           multiple
           hidden
           onChange={onChoose}
-          aria-label="Choose PDF files to upload"
+          aria-label="Choose PDFs or photos to upload"
         />
       </div>
 
@@ -153,8 +158,16 @@ function UploadStatus({ state }: { state: UploadState }) {
 /** Returns a plain-language reason the file should not be sent, or null if it looks fine. */
 function quickCheck(file: File): string | null {
   if (file.size === 0) return 'This file is empty.'
+  const name = file.name.toLowerCase()
+  const looksLikePdf = file.type === 'application/pdf' || name.endsWith('.pdf')
+  const looksLikePhoto = file.type === 'image/jpeg' || file.type === 'image/png' || /\.(jpe?g|png)$/.test(name)
+  if (!looksLikePdf && !looksLikePhoto) {
+    if (file.type === 'image/heic' || name.endsWith('.heic')) {
+      return 'This photo is in HEIC format. Send it through WhatsApp first, or set your camera to "Most compatible", to get a JPEG.'
+    }
+    return 'This is not a PDF or a photo. Upload a PDF, or a JPEG or PNG photo of the page.'
+  }
+  if (looksLikePhoto && file.size > MAX_PHOTO_BYTES) return `This photo is ${formatFileSize(file.size)}. The limit is 10 MB.`
   if (file.size > MAX_BYTES) return `This file is ${formatFileSize(file.size)}. The limit is 20 MB.`
-  const looksLikePdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-  if (!looksLikePdf) return 'This is not a PDF. Only PDF files can be uploaded.'
   return null
 }

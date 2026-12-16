@@ -563,6 +563,24 @@ a {
   padding: var(--space-3);
 }
 
+.source__photo {
+  background: var(--surface-2, #f4f4f2);
+}
+
+.source__photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.source__photo-note {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: 0.85rem;
+  background: #fff7e0;
+  border-bottom: 1px solid #f2d58a;
+}
+
 .source__page {
   font-size: 0.9rem;
   color: var(--muted);

@@ -13,6 +13,8 @@ interface Props {
   projectId: string
   documentId: string
   pages: PageText[]
+  /** The original's type: "application/pdf", or "image/jpeg" / "image/png" for a photo of a page. */
+  mimeType: string
   highlight: Highlight | null
   /** 'pdf' or 'text'. The parent switches to 'text' when a person asks to see a value's source. */
   view: 'pdf' | 'text'
@@ -20,18 +22,20 @@ interface Props {
 }
 
 /**
- * The document itself, beside the values. Two views of the same file: the original PDF, and the
- * text read from it, where the words behind a value are highlighted so it can be checked.
+ * The document itself, beside the values. Two views of the same file: the original (a PDF, or a
+ * photo of a page), and the text read from it, where the words behind a value are highlighted so
+ * it can be checked.
  */
-export function SourceViewer({ projectId, documentId, pages, highlight, view, onViewChange }: Props) {
+export function SourceViewer({ projectId, documentId, pages, mimeType, highlight, view, onViewChange }: Props) {
   const [pdfFailed, setPdfFailed] = useState(false)
   const url = documentFileUrl(projectId, documentId)
+  const isPhoto = mimeType.startsWith('image/')
 
   return (
     <section className="source" aria-label="The document">
       <div className="source__tabs" role="tablist">
         <button type="button" role="tab" aria-selected={view === 'pdf'} onClick={() => onViewChange('pdf')}>
-          Original PDF
+          {isPhoto ? 'Original photo' : 'Original PDF'}
         </button>
         <button type="button" role="tab" aria-selected={view === 'text'} onClick={() => onViewChange('text')}>
           Text we read
@@ -41,7 +45,18 @@ export function SourceViewer({ projectId, documentId, pages, highlight, view, on
         </a>
       </div>
 
-      {view === 'pdf' ? (
+      {isPhoto && (
+        <p className="source__photo-note">
+          Read from a photo, so the text was written out by the model. Check every figure against the photo before you
+          confirm.
+        </p>
+      )}
+
+      {view === 'pdf' && isPhoto ? (
+        <div className="source__pane source__photo">
+          <img src={url} alt="The photographed page" />
+        </div>
+      ) : view === 'pdf' ? (
         <div className="source__pane">
           {pdfFailed ? (
             <p className="muted">Your browser did not show the PDF here. Use “Open in a new tab”.</p>

@@ -126,7 +126,7 @@ export function ReviewPage() {
           )}
 
           <div className="review">
-            <SourceViewer projectId={id} documentId={docId} pages={data.pages} highlight={highlight} view={view} onViewChange={setView} />
+            <SourceViewer projectId={id} documentId={docId} pages={data.pages} mimeType={data.doc.mimeType} highlight={highlight} view={view} onViewChange={setView} />
 
             <div className="review__values">
               <section className="card" aria-labelledby="type-heading">
