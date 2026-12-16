@@ -9,8 +9,8 @@ const HOW = [
     title: 'Upload',
     content: (
       <Slide art={<UploadArt />} step="1" heading="Drop in the paperwork" >
-        Purchase orders, dispatch notes, receiving reports and invoices, as PDF files. Originals are kept exactly as
-        uploaded.
+        Purchase orders, dispatch notes, receiving reports and invoices, as PDFs, or a photo of a handwritten page.
+        Originals are kept exactly as uploaded.
       </Slide>
     ),
   },
@@ -82,7 +82,7 @@ export function LandingSections() {
       <section id="how" className={`band reveal${howSeen ? ' is-in' : ''}`} ref={howRef}>
         <div className="band__inner">
           <p className="band__eyebrow">How it works</p>
-          <h2 className="band__title">From a pile of PDFs to a clear list of differences</h2>
+          <h2 className="band__title">From a pile of paperwork to a clear list of differences</h2>
           <Carousel label="How SiteLedger works, in five steps" slides={HOW} />
         </div>
       </section>

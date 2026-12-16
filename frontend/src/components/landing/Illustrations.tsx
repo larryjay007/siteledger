@@ -8,7 +8,7 @@ export function UploadArt() {
     <svg className="art" viewBox="0 0 320 200" aria-hidden="true">
       <rect className="art__tray" x="60" y="128" width="200" height="50" rx="10" />
       <text className="art__label" x="160" y="170" textAnchor="middle">
-        drop PDFs here
+        drop PDFs or photos here
       </text>
       {[0, 1, 2].map((i) => (
         <g key={i} className="art__fall" style={{ ['--i' as string]: i }}>

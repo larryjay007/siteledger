@@ -75,7 +75,7 @@ SiteLedger follows one purchase from paper to decision. The figures below are th
 
 ```mermaid
 flowchart LR
-  U[PDF upload] --> S[Storage + SHA-256]
+  U[PDF or photo upload] --> S[Storage + SHA-256]
   S --> T[Text per page]
   T --> M[Model: classify and extract]
   M --> V[Go: validate and normalise]
@@ -89,10 +89,18 @@ flowchart LR
 
 ### 1. Upload
 
-PDFs are checked to be real PDFs and no larger than 20 MB, stored under a random name (never the
-uploaded name), and fingerprinted with SHA-256. Text is read from each page with `pdftotext`. An
-identical file uploaded twice is kept, flagged and counted once. Documents that are scans without a
-text layer are not read; the app says so rather than guessing.
+A file is accepted by its content, not its name: a PDF (up to 20 MB) or a JPEG or PNG photo of one
+page (up to 10 MB). It is stored under a random name (never the uploaded name) and fingerprinted with
+SHA-256. An identical file uploaded twice is kept, flagged and counted once.
+
+- **A PDF:** text is read from each page with `pdftotext`. A scan without a text layer is not read;
+  the app says so and asks for a photo of each page instead.
+- **A photo:** on a building site the receiving report is often a book and a biro, so a photo of the
+  page is accepted. The model writes the page out as plain text, keeping crossed-out figures
+  (`~~95~~ 92`) and marking anything unreadable `[?]` rather than guessing. That text then goes
+  through exactly the same reading and checks as a PDF's. The review page shows the photo beside the
+  values with a reminder to check every figure against it, because here the model also did the
+  transcription.
 
 ### 2. Read (the model proposes, Go decides)
 
@@ -115,7 +123,7 @@ this"), so a person sees a gap rather than a wrong value.
 
 ![The review page: the text read from the document with the source of a value highlighted, beside the extracted details](docs/images/review-page.png)
 
-A person reviews each document beside the original PDF (or the text that was read), with **Show on
+A person reviews each document beside the original PDF or photo (or the text that was read), with **Show on
 page** highlighting where each value came from. They correct anything wrong (the model's original
 reading is kept beside the correction) and confirm. **Only confirmed documents are compared.**
 
@@ -372,10 +380,10 @@ JSON over HTTP. Ids are UUIDs. There is no sign-in. Writes to the shared demo an
 | `POST /api/projects` | Create a project |
 | `GET /api/projects`, `GET /api/projects/{id}` | List projects, get one |
 | `POST /api/projects/{id}/copy` | Make an editable copy of a project (no model calls) |
-| `POST /api/projects/{id}/documents` | Upload a PDF (type, size, rate checked) |
+| `POST /api/projects/{id}/documents` | Upload a PDF or a JPEG/PNG photo of a page (type, size, rate checked) |
 | `GET /api/projects/{id}/documents` | List documents and their status |
 | `GET /api/projects/{id}/documents/{docId}` | One document with fields and rows |
-| `GET .../documents/{docId}/file`, `.../pages`, `.../extraction` | The PDF, its page text, the model run |
+| `GET .../documents/{docId}/file`, `.../pages`, `.../extraction` | The original file, its page text, the model run |
 | `PUT .../documents/{docId}/fields/{name}` | Correct a header value (the original is kept) |
 | `POST/PUT/DELETE .../documents/{docId}/line-items[/{itemId}]` | Add, correct or remove a row |
 | `PUT .../documents/{docId}/type` | Correct the document's type |
@@ -510,7 +518,7 @@ through the real database with a scripted model).
   PDFs are in a private bucket and served only through the API.
 - CORS allows only the front end's exact address; security headers and a content security policy are
   set on both hosts.
-- Uploads are checked to be real PDFs, size-limited, and rate-limited per visitor.
+- Uploads are checked by content to be real PDFs, JPEGs or PNGs, size-limited, and rate-limited per visitor.
 - The shared demo is locked: every write route is wrapped by a guard (and a test scans the source to
   make sure no write route escapes it).
 - The Investigator can only read, only inside one project, and its output is checked before anyone
@@ -525,8 +533,11 @@ through the real database with a scripted model).
 - **Free hosting.** The API sleeps when idle, so the first request after a quiet spell can take up to a
   minute (the page says so while it waits). The model's free tier allows about 20 requests a day per
   model, so reading many new documents in one day is limited. The demo project is already read.
-- **PDFs with a text layer.** Scanned images without text are not read; the app says so instead of
-  guessing.
+- **Photos are one page each, read by the model.** A photo costs one extra model request (about 20 a
+  day on the free tier). Handwriting can be misread, for example "Binding" as "Bending"; that is why a
+  person confirms each figure against the photo. A PDF scan without text is not read; upload a photo
+  of each page instead. HEIC photos (some iPhones) are refused; sending the photo through WhatsApp
+  first turns it into a JPEG.
 - **Scope.** It reconciles quantities, unit prices, a row's arithmetic, missing documents and
   duplicates. It does not do accounting, payments, inventory or supplier marketplaces.
 - **Four kinds of document.** Purchase orders, delivery notes, receiving reports and invoices. Credit
