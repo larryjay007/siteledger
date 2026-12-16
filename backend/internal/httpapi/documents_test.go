@@ -303,7 +303,12 @@ func TestUploadRefusesNonPDFContent(t *testing.T) {
 		if len(env.docs.added) != 0 || len(env.storedFiles(t)) != 0 {
 			t.Errorf("%s: something was stored or recorded", label)
 		}
-		if !strings.Contains(rec.Body.String(), "not a PDF") {
+		// This server reads PDFs only, so a real PNG is refused for that reason instead.
+		want := "not a PDF"
+		if label == "a PNG renamed .pdf" {
+			want = "Photos cannot be read on this server"
+		}
+		if !strings.Contains(rec.Body.String(), want) {
 			t.Errorf("%s: message does not say what is wrong: %s", label, rec.Body.String())
 		}
 	}
@@ -505,7 +510,7 @@ func TestAnUnreadableFileIsKeptAndMarkedFailedWithAReason(t *testing.T) {
 		want string
 	}{
 		"damaged or protected": {pdftext.ErrUnreadable, "could not be opened"},
-		"a scan":               {pdftext.ErrNoText, "scan or a photo"},
+		"a scan":               {pdftext.ErrNoText, "Upload a photo of each page instead"},
 		"our own problem":      {errors.New("exec: pdftotext: not found"), "Try uploading it again"},
 	}
 	for label, c := range cases {

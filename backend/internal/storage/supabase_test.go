@@ -207,3 +207,17 @@ func TestSupabaseCheckSaysWhyWhenTheBucketIsWrong(t *testing.T) {
 		t.Errorf("Open on a missing bucket = %v, want a real error", err)
 	}
 }
+
+func TestStoredObjectsAreLabelledByTheirType(t *testing.T) {
+	cases := map[string]string{
+		"0123abcd.pdf": "application/pdf",
+		"0123abcd.jpg": "image/jpeg",
+		"0123abcd.png": "image/png",
+		"0123abcd":     "application/pdf",
+	}
+	for name, want := range cases {
+		if got := contentTypeFor(name); got != want {
+			t.Errorf("contentTypeFor(%q) = %q, want %q", name, got, want)
+		}
+	}
+}

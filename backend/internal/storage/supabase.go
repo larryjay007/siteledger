@@ -135,6 +135,19 @@ func (s *Supabase) Check(ctx context.Context) error {
 	return nil
 }
 
+// contentTypeFor labels a stored object by its name's extension, which the server chose itself
+// after checking the file's content (see storage.NewName). The server serves files with its own
+// type header, so this label only keeps the bucket tidy.
+func contentTypeFor(name string) string {
+	switch {
+	case strings.HasSuffix(name, ".jpg"):
+		return "image/jpeg"
+	case strings.HasSuffix(name, ".png"):
+		return "image/png"
+	}
+	return "application/pdf"
+}
+
 // Put uploads the whole file or nothing: Supabase stores an object only when the upload completes.
 func (s *Supabase) Put(ctx context.Context, name string, r io.Reader) error {
 	target, err := s.objectURL(name)
@@ -148,7 +161,7 @@ func (s *Supabase) Put(ctx context.Context, name string, r io.Reader) error {
 	if len(data) > maxSupabaseObject {
 		return errors.New("file is too large to store")
 	}
-	resp, err := s.do(ctx, http.MethodPost, target, "application/pdf", data)
+	resp, err := s.do(ctx, http.MethodPost, target, contentTypeFor(name), data)
 	if err != nil {
 		return err
 	}

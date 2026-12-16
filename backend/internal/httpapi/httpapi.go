@@ -24,6 +24,11 @@ type ProjectStore interface {
 	GetProject(ctx context.Context, id string) (store.Project, error)
 }
 
+// PhotoReader writes out the text of a photographed page (see package photo).
+type PhotoReader interface {
+	Page(ctx context.Context, mimeType string, data []byte) (string, error)
+}
+
 // Jobs queues documents for the model to read in the background.
 type Jobs interface {
 	// Enqueue marks the document as being read and queues it. It returns the document as updated.
@@ -42,6 +47,8 @@ type Deps struct {
 	Files     storage.Storage
 	// Text reads the text of uploaded PDFs. When nil, uploads are stored but not read.
 	Text pdftext.Extractor
+	// Photos writes out the text of photographed pages. When nil, photos are refused at upload.
+	Photos PhotoReader
 	// Jobs queues a document to be read by the model. When nil, documents are not sent to it.
 	Jobs Jobs
 	// Matches keeps a person's decisions about suggested matches. When nil, matching is off.

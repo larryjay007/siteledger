@@ -15,7 +15,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"siteledger/internal/llm"
 	"siteledger/internal/pdftext"
+	"siteledger/internal/photo"
 	"siteledger/internal/storage"
 	"siteledger/internal/store"
 )
@@ -27,8 +29,10 @@ const (
 	maxUploadRequestBytes = maxUploadBytes + 1<<20
 	maxFilenameLength     = 255
 	// A real PDF starts with this. The file's name and the type the browser claims are
-	// only claims, so the content is checked instead.
+	// only claims, so the content is checked instead (photos: see photo.MimeType).
 	pdfSignature = "%PDF-"
+	// Enough first bytes to recognise a PDF, a JPEG or a PNG.
+	headBytes = 8
 )
 
 // DocumentStore is what the document handlers need from the database layer.
@@ -51,13 +55,18 @@ type DocumentStore interface {
 	VerifyDocument(ctx context.Context, projectID, documentID string) (store.Document, error)
 }
 
-// uploadDocument accepts one PDF per request, as a multipart form with a field "file".
+// uploadDocument accepts one PDF, or one photo of a page (JPEG or PNG), per request, as a
+// multipart form with a field "file".
 //
 // The file is streamed to storage while its SHA-256 and size are worked out on the way, so
 // it is never held in memory whole. Order matters for safety:
 //  1. check the project exists, before reading the body;
-//  2. check the first bytes are really a PDF, before storing anything;
+//  2. check the first bytes are really a PDF or a photo, before storing anything;
 //  3. store the file, then record it; if recording fails, delete the stored file again.
+//
+// A PDF's text is read by pdftotext. A photo has no text layer, so the model writes out what
+// the page says (see package photo). Either way the text then goes through the same reading,
+// checks and human confirmation.
 func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	projectID := r.PathValue("id")
 	if _, err := h.deps.Projects.GetProject(r.Context(), projectID); err != nil {
@@ -72,14 +81,14 @@ func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBytes)
 	reader, err := r.MultipartReader()
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "Send the PDF as a file upload.")
+		writeError(w, http.StatusBadRequest, "Send the PDF or photo as a file upload.")
 		return
 	}
 
 	part, ok := findFilePart(reader)
 	if part == nil {
 		if ok {
-			writeError(w, http.StatusBadRequest, "No file was received. Choose a PDF to upload.")
+			writeError(w, http.StatusBadRequest, "No file was received. Choose a PDF or a photo to upload.")
 		} else {
 			writeUploadReadError(w, nil)
 		}
@@ -89,25 +98,37 @@ func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 
 	filename := cleanFilename(part.FileName())
 
-	head := make([]byte, len(pdfSignature))
-	if n, err := io.ReadFull(part, head); err != nil || string(head[:n]) != pdfSignature {
-		if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-			writeUploadReadError(w, err)
+	head := make([]byte, headBytes)
+	n, err := io.ReadFull(part, head)
+	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
+		writeUploadReadError(w, err)
+		return
+	}
+	head = head[:n]
+	mimeType, ext, limit := "application/pdf", "pdf", int64(maxUploadBytes)
+	switch {
+	case bytes.HasPrefix(head, []byte(pdfSignature)):
+	case photo.MimeType(head) != "":
+		if h.deps.Photos == nil {
+			writeError(w, http.StatusUnsupportedMediaType, "Photos cannot be read on this server. Upload a PDF instead.")
 			return
 		}
-		writeError(w, http.StatusUnsupportedMediaType, "That file is not a PDF. Only PDF files can be uploaded.")
+		mimeType, limit = photo.MimeType(head), photo.MaxBytes
+		ext = map[string]string{"image/jpeg": "jpg", "image/png": "png"}[mimeType]
+	default:
+		writeError(w, http.StatusUnsupportedMediaType, "That file is not a PDF or a photo. Upload a PDF, or a JPEG or PNG photo of the page.")
 		return
 	}
 
 	hash := sha256.New()
 	var size int64
-	body := io.MultiReader(bytes.NewReader(head), io.LimitReader(part, maxUploadBytes-int64(len(head))+1))
+	body := io.MultiReader(bytes.NewReader(head), io.LimitReader(part, limit-int64(len(head))+1))
 	counted := io.TeeReader(body, writerFunc(func(p []byte) (int, error) {
 		size += int64(len(p))
 		return hash.Write(p)
 	}))
 
-	name, err := storage.NewName("pdf")
+	name, err := storage.NewName(ext)
 	if err != nil {
 		serverError(w, "naming an upload", err)
 		return
@@ -117,9 +138,13 @@ func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		writeUploadReadError(w, err)
 		return
 	}
-	if size > maxUploadBytes {
+	if size > limit {
 		h.removeStored(name)
-		writeError(w, http.StatusRequestEntityTooLarge, "That file is larger than 20 MB. Split it or compress it and try again.")
+		if mimeType == "application/pdf" {
+			writeError(w, http.StatusRequestEntityTooLarge, "That file is larger than 20 MB. Split it or compress it and try again.")
+		} else {
+			writeError(w, http.StatusRequestEntityTooLarge, "That photo is larger than 10 MB. Take it again at a lower quality, or send it through WhatsApp first, which makes it smaller.")
+		}
 		return
 	}
 
@@ -129,7 +154,7 @@ func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		StoredName:       name,
 		SHA256:           hex.EncodeToString(hash.Sum(nil)),
 		SizeBytes:        size,
-		MimeType:         "application/pdf",
+		MimeType:         mimeType,
 	})
 	if err != nil {
 		h.removeStored(name)
@@ -140,7 +165,11 @@ func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		serverError(w, "recording an upload", err)
 		return
 	}
-	doc = h.readText(r.Context(), doc)
+	if mimeType == "application/pdf" {
+		doc = h.readText(r.Context(), doc)
+	} else {
+		doc = h.readPhoto(r.Context(), doc)
+	}
 	doc = h.queueReading(r.Context(), doc)
 	w.Header().Set("Location", "/api/projects/"+projectID+"/documents/"+doc.ID)
 	writeJSON(w, http.StatusCreated, doc)
@@ -149,8 +178,12 @@ func (h *handlers) uploadDocument(w http.ResponseWriter, r *http.Request) {
 // What a person is told when a file cannot be read. They say what to do next.
 const (
 	msgUnreadable = "This PDF could not be opened. It may be damaged or password protected."
-	msgNoText     = "This PDF has no text that can be read. It may be a scan or a photo. Scanned documents are not supported yet."
-	msgTryAgain   = "We could not read this file just now. Try uploading it again."
+	msgNoText     = "This PDF has no text that can be read. It may be a scan. Upload a photo of each page instead (JPEG or PNG)."
+	// Photos.
+	msgPhotoNoText = "Nothing could be read on this photo. Take it again in good light, with the whole page in the picture, and upload it again."
+	msgPhotoBusy   = "The reading service is busy right now. Upload the photo again in a minute."
+	msgPhotoFailed = "This photo could not be read just now. Upload it again, or enter its values by hand."
+	msgTryAgain    = "We could not read this file just now. Try uploading it again."
 )
 
 // readText reads the text of every page of a stored document and saves it.
@@ -185,6 +218,45 @@ func (h *handlers) readText(ctx context.Context, doc store.Document) store.Docum
 	saved, err := h.deps.Documents.SaveDocumentText(ctx, doc.ID, pages)
 	if err != nil {
 		log.Printf("saving the text of %s: %v", doc.ID, err)
+		return h.markFailed(ctx, doc, msgTryAgain)
+	}
+	return saved
+}
+
+// readPhoto has the model write out the text of a photographed page and saves it as the
+// document's only page. Like readText, a failure keeps the document and marks it "failed" with
+// a reason a person can act on. Nothing here decides a value: the text is read and checked
+// next, exactly like a PDF's, and a person confirms every value beside the photo.
+func (h *handlers) readPhoto(ctx context.Context, doc store.Document) store.Document {
+	if h.deps.Photos == nil {
+		return doc
+	}
+	file, err := h.deps.Files.Open(ctx, doc.StoredName)
+	if err != nil {
+		log.Printf("opening %s to read the photo: %v", doc.ID, err)
+		return h.markFailed(ctx, doc, msgTryAgain)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, photo.MaxBytes+1))
+	file.Close()
+	if err != nil || len(data) > photo.MaxBytes {
+		log.Printf("reading the stored photo %s: %v", doc.ID, err)
+		return h.markFailed(ctx, doc, msgTryAgain)
+	}
+
+	text, err := h.deps.Photos.Page(ctx, doc.MimeType, data)
+	switch {
+	case errors.Is(err, photo.ErrNoText):
+		return h.markFailed(ctx, doc, msgPhotoNoText)
+	case errors.Is(err, llm.ErrBusy):
+		return h.markFailed(ctx, doc, msgPhotoBusy)
+	case err != nil:
+		log.Printf("writing out the photo %s: %v", doc.ID, err)
+		return h.markFailed(ctx, doc, msgPhotoFailed)
+	}
+
+	saved, err := h.deps.Documents.SaveDocumentText(ctx, doc.ID, []string{text})
+	if err != nil {
+		log.Printf("saving the text of the photo %s: %v", doc.ID, err)
 		return h.markFailed(ctx, doc, msgTryAgain)
 	}
 	return saved
@@ -374,12 +446,18 @@ func (h *handlers) downloadDocument(w http.ResponseWriter, r *http.Request) {
 	defer file.Close()
 
 	h2 := w.Header()
-	h2.Set("Content-Type", "application/pdf")
+	// Only the types that were checked at upload are ever sent; anything else is sent as a PDF,
+	// which is what every document was before photos were accepted.
+	contentType := "application/pdf"
+	if doc.MimeType == "image/jpeg" || doc.MimeType == "image/png" {
+		contentType = doc.MimeType
+	}
+	h2.Set("Content-Type", contentType)
 	// "inline" lets the browser show it; FormatMediaType quotes and encodes the name, so a
 	// filename with quotes, newlines or non-ASCII letters cannot break the header.
 	h2.Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": doc.OriginalFilename}))
 	// Never let the browser guess a different type: an uploaded file must be shown as the PDF
-	// it was checked to be, never as HTML. (A "Content-Security-Policy: sandbox" header would
+	// or photo it was checked to be, never as HTML. (A "Content-Security-Policy: sandbox" header would
 	// add isolation, but it also stops browsers' PDF viewers from showing the file at all.)
 	h2.Set("X-Content-Type-Options", "nosniff")
 	h2.Set("Cache-Control", "private, max-age=3600")

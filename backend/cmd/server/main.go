@@ -19,6 +19,7 @@ import (
 	"siteledger/internal/httpapi"
 	"siteledger/internal/llm"
 	"siteledger/internal/pdftext"
+	"siteledger/internal/photo"
 	"siteledger/internal/pipeline"
 	"siteledger/internal/storage"
 	"siteledger/internal/store"
@@ -68,6 +69,7 @@ func main() {
 	// The model reads documents in the background, one at a time. Without a key the feature
 	// is simply off: documents are stored and their text read, nothing more.
 	var jobs httpapi.Jobs
+	var photos httpapi.PhotoReader
 	var investigator *httpapi.Investigator
 	if cfg.GeminiAPIKey != "" {
 		model := &llm.Gemini{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel}
@@ -76,6 +78,8 @@ func main() {
 		go worker.Run(ctx)
 		worker.Resume(ctx)
 		jobs = worker
+		// Photos of pages (a handwritten receiving report) are written out by the same model.
+		photos = &photo.Reader{Model: model}
 		if cfg.InvestigatorDailyCalls > 0 {
 			investigator = &httpapi.Investigator{Generator: &llm.Gemini{APIKey: cfg.GeminiAPIKey, Model: cfg.GeminiModel}, Config: agent.DefaultConfig(), DailyCalls: cfg.InvestigatorDailyCalls}
 			log.Printf("the investigator may use up to %d model calls in 24 hours", cfg.InvestigatorDailyCalls)
@@ -97,7 +101,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
-		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Text: &pdftext.Pdftotext{Binary: cfg.PdftotextPath}, Jobs: jobs, Matches: db,
+		Handler: httpapi.NewRouter(httpapi.Deps{Projects: db, Documents: db, Files: files, Text: &pdftext.Pdftotext{Binary: cfg.PdftotextPath}, Photos: photos, Jobs: jobs, Matches: db,
 			Copier: db, Discrepancies: db, Investigations: db, Investigator: investigator, Database: db, Web: web, AllowedOrigins: cfg.AllowedOrigins}),
 		// Without a limit, a client that opens a connection and never finishes sending
 		// its headers holds that connection forever. Always set these.
